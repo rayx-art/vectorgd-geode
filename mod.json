@@ -1,0 +1,29 @@
+{
+  "geode": "5.11.2",
+  "gd": {
+    "win": "2.2081",
+    "android": "2.2081"
+  },
+  "id": "vectorgd.tracker",
+  "name": "VectorGD Tracker",
+  "version": "v1.0.0",
+  "developer": "VectorGD",
+  "description": "Automatic demon progression, death map, best runs & Skill Profile telemetry for VECTOR.GD",
+  "dependencies": {
+    "geode.node-ids": ">=v1.22.0"
+  },
+  "settings": {
+    "server-url": {
+      "type": "string",
+      "name": "Server URL",
+      "description": "VECTOR.GD backend URL (use http://localhost:3000 for local testing, or your live site domain).",
+      "default": "http://localhost:3000"
+    },
+    "auto-sync-live": {
+      "type": "bool",
+      "name": "Auto-sync Live sessions",
+      "description": "Automatically send demon attempts, deaths and best runs after completing or quitting a level.",
+      "default": true
+    }
+  }
+}
