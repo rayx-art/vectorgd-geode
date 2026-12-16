@@ -169,11 +169,8 @@ namespace {
         auto levelsArr = matjson::Value::array();
         int count = 0;
 
-        CCDictElement* el = nullptr;
-        CCDICT_FOREACH(glm->m_onlineLevels, el) {
+        for (auto [key, lvl] : CCDictionaryExt<std::string_view, GJGameLevel*>(glm->m_onlineLevels)) {
             if (count >= 180) break;
-
-            auto* lvl = typeinfo_cast<GJGameLevel*>(el->getObject());
             if (!isTrackableDemon(lvl)) continue;
 
             int normalPct = std::clamp(lvl->m_normalPercent.value(), 0, 100);
@@ -498,7 +495,7 @@ class $modify(VectorMenuLayer, MenuLayer) {
     bool init() {
         if (!MenuLayer::init()) return false;
 
-        auto spr = CircleButtonSprite::createWithSpriteName(
+        auto spr = CircleButtonSprite::createWithSpriteFrameName(
             "GJ_starsIcon_001.png",
             1.0f,
             CircleBaseColor::Blue,
