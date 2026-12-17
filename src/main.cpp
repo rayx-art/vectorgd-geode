@@ -24,13 +24,31 @@
 using namespace geode::prelude;
 
 namespace {
+    struct ActiveChallengeState {
+        bool loaded = false;
+        bool hasRoulette = false;
+        int rouletteLevelId = 0;
+        std::string rouletteLevelName;
+        int rouletteTargetPct = 1;
+        int roulettePassed = 0;
+        std::string roulettePreset;
+
+        int dailyLevelId = 0;
+        std::string dailyLevelName;
+        bool dailyCompleted = false;
+        int dailyStreak = 0;
+    };
+
+    // Accessed strictly on the Cocos2d main thread
+    ActiveChallengeState g_challenge;
+
     std::string getServerUrl() {
         auto url = Mod::get()->getSettingValue<std::string>("server-url");
         while (!url.empty() && (url.back() == '/' || url.back() == ' ')) {
             url.pop_back();
         }
         if (url.empty()) {
-            return "http://localhost:3000";
+            return "https://vectorgd.vercel.app";
         }
         return url;
     }
@@ -105,6 +123,164 @@ namespace {
         return out;
     }
 
+    void openLevelInGD(int levelId) {
+        if (levelId <= 0) return;
+        auto* searchObj = GJSearchObject::create(SearchType::Search, std::to_string(levelId));
+        if (!searchObj) return;
+        if (auto* scene = LevelBrowserLayer::scene(searchObj)) {
+            CCDirector::sharedDirector()->replaceScene(CCTransitionFade::create(0.3f, scene));
+        }
+    }
+
+    void fetchActiveChallenge(std::function<void(bool, std::string)> onDone = nullptr) {
+        std::string token = getAuthToken();
+        if (token.empty()) {
+            if (onDone) {
+                geode::queueInMainThread([onDone]() {
+                    onDone(false, "Not connected");
+                });
+            }
+            return;
+        }
+
+        web::WebRequest req;
+        req.header("Authorization", fmt::format("Bearer {}", token));
+        req.userAgent("VectorGD-Geode/1.1.0");
+        req.timeout(std::chrono::seconds(15));
+
+        std::string endpoint = fmt::format("{}/api/geode/roulette", getServerUrl());
+
+        async::spawn(
+            req.get(endpoint),
+            [onDone](web::WebResponse res) {
+                bool ok = false;
+                std::string msg = "Challenge check failed";
+                ActiveChallengeState parsed;
+
+                if (auto jsonRes = res.json(); jsonRes.isOk()) {
+                    auto obj = jsonRes.unwrap();
+                    if (res.ok() && obj["ok"].asBool().unwrapOr(false)) {
+                        ok = true;
+                        parsed.loaded = true;
+                        parsed.hasRoulette = obj["hasRoulette"].asBool().unwrapOr(false);
+                        parsed.rouletteLevelId = static_cast<int>(obj["levelId"].asInt().unwrapOr(0));
+                        parsed.rouletteLevelName = obj["levelName"].asString().unwrapOr("");
+                        parsed.rouletteTargetPct = static_cast<int>(obj["targetPct"].asInt().unwrapOr(1));
+                        parsed.roulettePassed = static_cast<int>(obj["passedCount"].asInt().unwrapOr(0));
+                        parsed.roulettePreset = obj["presetLabel"].asString().unwrapOr("");
+
+                        parsed.dailyLevelId = static_cast<int>(obj["dailyLevelId"].asInt().unwrapOr(0));
+                        parsed.dailyLevelName = obj["dailyLevelName"].asString().unwrapOr("");
+                        parsed.dailyCompleted = obj["dailyCompleted"].asBool().unwrapOr(false);
+                        parsed.dailyStreak = static_cast<int>(obj["dailyStreak"].asInt().unwrapOr(0));
+                        msg = "Challenges updated";
+                    } else {
+                        msg = obj["modError"].asString().unwrapOr(
+                            obj["error"].asString().unwrapOr(fmt::format("HTTP {}", res.code()))
+                        );
+                    }
+                } else if (!res.ok()) {
+                    msg = fmt::format("HTTP {}", res.code());
+                }
+
+                geode::queueInMainThread([ok, msg, parsed, onDone]() {
+                    if (ok) {
+                        g_challenge = parsed;
+                    }
+                    if (onDone) {
+                        onDone(ok, msg);
+                    }
+                });
+            }
+        );
+    }
+
+    void submitChallengeProgress(
+        int levelId,
+        int achievedPct,
+        std::function<void(bool, std::string)> onDone = nullptr
+    ) {
+        std::string token = getAuthToken();
+        if (token.empty() || levelId <= 0) return;
+
+        auto payload = matjson::makeObject({
+            { "levelId", levelId },
+            { "achievedPct", achievedPct },
+        });
+
+        web::WebRequest req;
+        req.header("Content-Type", "application/json");
+        req.header("Authorization", fmt::format("Bearer {}", token));
+        req.userAgent("VectorGD-Geode/1.1.0");
+        req.timeout(std::chrono::seconds(15));
+        req.bodyJSON(payload);
+
+        std::string endpoint = fmt::format("{}/api/geode/roulette", getServerUrl());
+
+        async::spawn(
+            req.post(endpoint),
+            [onDone](web::WebResponse res) {
+                bool ok = false;
+                std::string msg;
+                bool rouletteAdv = false;
+                bool rouletteWon = false;
+                int nextId = 0;
+                std::string nextName;
+                int nextTarget = 1;
+                int passed = 0;
+                bool dailyDone = false;
+                int streak = 0;
+
+                if (auto jsonRes = res.json(); jsonRes.isOk()) {
+                    auto obj = jsonRes.unwrap();
+                    if (res.ok() && obj["ok"].asBool().unwrapOr(false)) {
+                        ok = true;
+                        rouletteAdv = obj["rouletteAdvanced"].asBool().unwrapOr(false);
+                        rouletteWon = obj["rouletteWon"].asBool().unwrapOr(false);
+                        nextId = static_cast<int>(obj["nextLevelId"].asInt().unwrapOr(0));
+                        nextName = obj["nextLevelName"].asString().unwrapOr("");
+                        nextTarget = static_cast<int>(obj["nextTargetPct"].asInt().unwrapOr(1));
+                        passed = static_cast<int>(obj["passedCount"].asInt().unwrapOr(0));
+                        dailyDone = obj["dailyJustCompleted"].asBool().unwrapOr(false);
+                        streak = static_cast<int>(obj["dailyStreak"].asInt().unwrapOr(0));
+
+                        if (rouletteWon) {
+                            msg = fmt::format("Roulette Won! {} demons cleared!", passed);
+                        } else if (rouletteAdv && nextId > 0) {
+                            msg = fmt::format("Roulette +1! Next: {} ({}%+)", nextName, nextTarget);
+                        } else if (dailyDone) {
+                            msg = fmt::format("Daily Demon Complete! Streak: {}d", streak);
+                        }
+                    }
+                }
+
+                geode::queueInMainThread([ok, msg, rouletteAdv, rouletteWon, nextId, nextName, nextTarget, passed, dailyDone, streak, onDone]() {
+                    if (ok) {
+                        if (rouletteWon) {
+                            g_challenge.hasRoulette = false;
+                            g_challenge.rouletteLevelId = 0;
+                            g_challenge.rouletteLevelName = "";
+                            g_challenge.roulettePassed = passed;
+                        } else if (rouletteAdv) {
+                            g_challenge.hasRoulette = nextId > 0;
+                            g_challenge.rouletteLevelId = nextId;
+                            g_challenge.rouletteLevelName = nextName;
+                            g_challenge.rouletteTargetPct = nextTarget;
+                            g_challenge.roulettePassed = passed;
+                        }
+                        if (dailyDone) {
+                            g_challenge.dailyCompleted = true;
+                            g_challenge.dailyStreak = streak;
+                        }
+                    }
+                    if (onDone && !msg.empty()) {
+                        onDone(ok, msg);
+                    }
+                });
+            }
+        );
+    }
+
     void sendSyncBatch(
         matjson::Value levelsArray,
         std::function<void(bool, std::string)> onDone = nullptr
@@ -127,7 +303,7 @@ namespace {
         web::WebRequest req;
         req.header("Content-Type", "application/json");
         req.header("Authorization", fmt::format("Bearer {}", token));
-        req.userAgent("VectorGD-Geode/1.0.0");
+        req.userAgent("VectorGD-Geode/1.1.0");
         req.timeout(std::chrono::seconds(20));
         req.bodyJSON(payload);
 
@@ -227,8 +403,57 @@ class VectorPopup : public geode::Popup {
 protected:
     CCLabelBMFont* m_statusLabel = nullptr;
     CCLabelBMFont* m_urlLabel = nullptr;
+    CCLabelBMFont* m_rouletteLabel = nullptr;
+    CCLabelBMFont* m_dailyLabel = nullptr;
     TextInput* m_codeInput = nullptr;
     bool m_busy = false;
+
+    void refreshChallengeLabels() {
+        if (!m_rouletteLabel || !m_dailyLabel) return;
+        if (getAuthToken().empty()) {
+            m_rouletteLabel->setString("Roulette: Connect account first");
+            m_rouletteLabel->setColor({ 160, 175, 200 });
+            m_dailyLabel->setString("Daily Demon: Connect account to view");
+            m_dailyLabel->setColor({ 160, 175, 200 });
+            return;
+        }
+
+        if (!g_challenge.loaded) {
+            m_rouletteLabel->setString("Roulette: Loading from server...");
+            m_rouletteLabel->setColor({ 200, 210, 230 });
+            m_dailyLabel->setString("Daily Demon: Loading...");
+            m_dailyLabel->setColor({ 200, 210, 230 });
+            return;
+        }
+
+        if (g_challenge.hasRoulette && g_challenge.rouletteLevelId > 0) {
+            std::string rTxt = fmt::format(
+                "Roulette: {} ({}%+) [Done: {}]",
+                g_challenge.rouletteLevelName,
+                g_challenge.rouletteTargetPct,
+                g_challenge.roulettePassed
+            );
+            m_rouletteLabel->setString(rTxt.c_str());
+            m_rouletteLabel->setColor({ 96, 165, 250 });
+        } else {
+            m_rouletteLabel->setString("Roulette: No active run (start on site)");
+            m_rouletteLabel->setColor({ 170, 185, 210 });
+        }
+
+        if (g_challenge.dailyLevelId > 0) {
+            std::string dTxt = fmt::format(
+                "Daily: {} [{}] (Streak: {}d)",
+                g_challenge.dailyLevelName,
+                g_challenge.dailyCompleted ? "DONE" : "OPEN",
+                g_challenge.dailyStreak
+            );
+            m_dailyLabel->setString(dTxt.c_str());
+            m_dailyLabel->setColor(g_challenge.dailyCompleted ? ccColor3B{ 74, 222, 128 } : ccColor3B{ 251, 191, 36 });
+        } else {
+            m_dailyLabel->setString("Daily Demon: Unavailable");
+            m_dailyLabel->setColor({ 170, 185, 210 });
+        }
+    }
 
     void refreshStatus() {
         if (!m_statusLabel) return;
@@ -247,6 +472,7 @@ protected:
         if (m_urlLabel) {
             m_urlLabel->setString(fmt::format("Server: {}", getServerUrl()).c_str());
         }
+        this->refreshChallengeLabels();
     }
 
     static void submitPairRequest(
@@ -270,7 +496,7 @@ protected:
 
         web::WebRequest req;
         req.header("Content-Type", "application/json");
-        req.userAgent("VectorGD-Geode/1.0.0");
+        req.userAgent("VectorGD-Geode/1.1.0");
         req.timeout(std::chrono::seconds(15));
         req.bodyJSON(body);
 
@@ -337,6 +563,12 @@ protected:
                             popup->m_busy = false;
                             popup->refreshStatus();
                         }
+
+                        fetchActiveChallenge([self](bool, std::string) {
+                            if (auto popup = self.lock()) {
+                                popup->refreshChallengeLabels();
+                            }
+                        });
 
                         syncLegacyDemons([self](bool syncOk, std::string msg) {
                             Notification::create(
@@ -465,31 +697,78 @@ protected:
         setAuthToken("");
         setLinkedUser("");
         argon::clearToken();
+        g_challenge = ActiveChallengeState{};
         this->refreshStatus();
         Notification::create("VectorGD unlinked", NotificationIcon::Info)->show();
     }
 
-    bool init() {
-        if (!Popup::init(380.f, 235.f)) return false;
+    void onPlayRouletteClicked(CCObject*) {
+        if (getAuthToken().empty()) {
+            Notification::create("Connect VectorGD first", NotificationIcon::Warning)->show();
+            return;
+        }
+        if (!g_challenge.hasRoulette || g_challenge.rouletteLevelId <= 0) {
+            Notification::create("Start a Demon Roulette run on VECTOR.GD first", NotificationIcon::Info, 2.5f)->show();
+            return;
+        }
+        int targetId = g_challenge.rouletteLevelId;
+        this->onClose(nullptr);
+        openLevelInGD(targetId);
+    }
 
-        this->setTitle("VECTOR.GD");
+    void onPlayDailyClicked(CCObject*) {
+        if (getAuthToken().empty()) {
+            Notification::create("Connect VectorGD first", NotificationIcon::Warning)->show();
+            return;
+        }
+        if (g_challenge.dailyLevelId <= 0) {
+            Notification::create("Click Refresh to load Daily Demon", NotificationIcon::Info, 2.2f)->show();
+            return;
+        }
+        int targetId = g_challenge.dailyLevelId;
+        this->onClose(nullptr);
+        openLevelInGD(targetId);
+    }
+
+    void onRefreshChallengeClicked(CCObject*) {
+        if (getAuthToken().empty()) {
+            Notification::create("Connect VectorGD first", NotificationIcon::Warning)->show();
+            return;
+        }
+        WeakRef<VectorPopup> self(this);
+        fetchActiveChallenge([self](bool ok, std::string msg) {
+            if (auto popup = self.lock()) {
+                popup->refreshChallengeLabels();
+            }
+            Notification::create(
+                msg,
+                ok ? NotificationIcon::Success : NotificationIcon::Warning,
+                2.0f
+            )->show();
+        });
+    }
+
+    bool init() {
+        if (!Popup::init(410.f, 295.f)) return false;
+
+        this->setTitle("VECTOR.GD v1.1");
 
         m_statusLabel = CCLabelBMFont::create("Status: Checking...", "bigFont.fnt");
-        m_statusLabel->setScale(0.4f);
-        m_mainLayer->addChildAtPosition(m_statusLabel, Anchor::Top, ccp(0, -48));
+        m_statusLabel->setScale(0.38f);
+        m_mainLayer->addChildAtPosition(m_statusLabel, Anchor::Top, ccp(0, -44));
 
         m_urlLabel = CCLabelBMFont::create("Server: ...", "chatFont.fnt");
         if (m_urlLabel) {
-            m_urlLabel->setScale(0.65f);
+            m_urlLabel->setScale(0.60f);
             m_urlLabel->setColor({ 180, 195, 220 });
-            m_mainLayer->addChildAtPosition(m_urlLabel, Anchor::Top, ccp(0, -68));
+            m_mainLayer->addChildAtPosition(m_urlLabel, Anchor::Top, ccp(0, -61));
         }
 
-        m_codeInput = TextInput::create(200.f, "Pair Code", "bigFont.fnt");
+        m_codeInput = TextInput::create(210.f, "Pair Code", "bigFont.fnt");
         m_codeInput->setFilter("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-");
         m_codeInput->setMaxCharCount(16);
         m_codeInput->setLabel("Enter 8-char code from Settings");
-        m_mainLayer->addChildAtPosition(m_codeInput, Anchor::Center, ccp(-38, 6));
+        m_mainLayer->addChildAtPosition(m_codeInput, Anchor::Center, ccp(-42, 46));
 
         auto pasteMenu = CCMenu::create();
         pasteMenu->setContentSize({ 80.f, 34.f });
@@ -510,37 +789,78 @@ protected:
         pasteMenu->addChild(pasteBtn);
         pasteMenu->setLayout(RowLayout::create());
         pasteMenu->updateLayout();
-        m_mainLayer->addChildAtPosition(pasteMenu, Anchor::Center, ccp(108, 6));
+        m_mainLayer->addChildAtPosition(pasteMenu, Anchor::Center, ccp(112, 46));
 
         auto hint = CCLabelBMFont::create(
             "Site -> Settings -> Generate Code -> Connect",
             "chatFont.fnt"
         );
         if (hint) {
-            hint->setScale(0.62f);
+            hint->setScale(0.60f);
             hint->setColor({ 155, 170, 195 });
-            m_mainLayer->addChildAtPosition(hint, Anchor::Center, ccp(0, -28));
+            m_mainLayer->addChildAtPosition(hint, Anchor::Center, ccp(0, 16));
         }
 
+        m_rouletteLabel = CCLabelBMFont::create("Roulette: ...", "chatFont.fnt");
+        if (m_rouletteLabel) {
+            m_rouletteLabel->setScale(0.66f);
+            m_mainLayer->addChildAtPosition(m_rouletteLabel, Anchor::Center, ccp(0, -10));
+        }
+
+        m_dailyLabel = CCLabelBMFont::create("Daily Demon: ...", "chatFont.fnt");
+        if (m_dailyLabel) {
+            m_dailyLabel->setScale(0.66f);
+            m_mainLayer->addChildAtPosition(m_dailyLabel, Anchor::Center, ccp(0, -28));
+        }
+
+        auto challengeMenu = CCMenu::create();
+        challengeMenu->setContentSize({ 360.f, 34.f });
+
+        auto playRouletteBtn = CCMenuItemExt::createSpriteExtra(
+            ButtonSprite::create("Play Roulette", "goldFont.fnt", "GJ_button_01.png", 0.65f),
+            [this](CCObject* sender) {
+                this->onPlayRouletteClicked(sender);
+            }
+        );
+        auto playDailyBtn = CCMenuItemExt::createSpriteExtra(
+            ButtonSprite::create("Play Daily", "goldFont.fnt", "GJ_button_05.png", 0.65f),
+            [this](CCObject* sender) {
+                this->onPlayDailyClicked(sender);
+            }
+        );
+        auto refreshBtn = CCMenuItemExt::createSpriteExtra(
+            ButtonSprite::create("Refresh", "goldFont.fnt", "GJ_button_04.png", 0.65f),
+            [this](CCObject* sender) {
+                this->onRefreshChallengeClicked(sender);
+            }
+        );
+
+        challengeMenu->addChild(playRouletteBtn);
+        challengeMenu->addChild(playDailyBtn);
+        challengeMenu->addChild(refreshBtn);
+        challengeMenu->setLayout(RowLayout::create()->setGap(8.f)->setAutoScale(true));
+        challengeMenu->updateLayout();
+        m_mainLayer->addChildAtPosition(challengeMenu, Anchor::Center, ccp(0, -58));
+
         auto menu = CCMenu::create();
-        menu->setContentSize({ 340.f, 44.f });
+        menu->setContentSize({ 360.f, 42.f });
 
         auto connectBtn = CCMenuItemExt::createSpriteExtra(
-            ButtonSprite::create("Connect", "goldFont.fnt", "GJ_button_01.png", 0.85f),
+            ButtonSprite::create("Connect", "goldFont.fnt", "GJ_button_01.png", 0.80f),
             [this](CCObject* sender) {
                 this->onConnectClicked(sender);
             }
         );
 
         auto syncBtn = CCMenuItemExt::createSpriteExtra(
-            ButtonSprite::create("Sync Save", "goldFont.fnt", "GJ_button_02.png", 0.85f),
+            ButtonSprite::create("Sync Save", "goldFont.fnt", "GJ_button_02.png", 0.80f),
             [this](CCObject* sender) {
                 this->onSyncLegacyClicked(sender);
             }
         );
 
         auto unlinkBtn = CCMenuItemExt::createSpriteExtra(
-            ButtonSprite::create("Unlink", "goldFont.fnt", "GJ_button_06.png", 0.85f),
+            ButtonSprite::create("Unlink", "goldFont.fnt", "GJ_button_06.png", 0.80f),
             [this](CCObject* sender) {
                 this->onUnlinkClicked(sender);
             }
@@ -552,9 +872,19 @@ protected:
         menu->setLayout(RowLayout::create()->setGap(10.f)->setAutoScale(true));
         menu->updateLayout();
 
-        m_mainLayer->addChildAtPosition(menu, Anchor::Bottom, ccp(0, 32));
+        m_mainLayer->addChildAtPosition(menu, Anchor::Bottom, ccp(0, 28));
 
         this->refreshStatus();
+
+        if (!getAuthToken().empty()) {
+            WeakRef<VectorPopup> self(this);
+            fetchActiveChallenge([self](bool, std::string) {
+                if (auto popup = self.lock()) {
+                    popup->refreshChallengeLabels();
+                }
+            });
+        }
+
         return true;
     }
 
@@ -620,11 +950,41 @@ class $modify(VectorPlayLayer, PlayLayer) {
         int attemptStartPct = 0;
         bool diedThisAttempt = false;
         bool completedThisAttempt = false;
+        bool rouletteReported = false;
+        bool dailyReported = false;
 
         std::array<int, 100> normalDeaths{};
         std::array<int, 100> practiceDeaths{};
         std::vector<RunRecord> runs;
     };
+
+    void checkChallengeSubmit(int pct) {
+        auto* f = m_fields.self();
+        if (!f->active || f->attemptStartPct != 0) return;
+        if (!Mod::get()->getSettingValue<bool>("auto-roulette-submit")) return;
+
+        bool hitRoulette = g_challenge.hasRoulette
+            && f->levelId == g_challenge.rouletteLevelId
+            && pct >= g_challenge.rouletteTargetPct
+            && !f->rouletteReported;
+
+        bool hitDaily = g_challenge.dailyLevelId > 0
+            && f->levelId == g_challenge.dailyLevelId
+            && pct >= 100
+            && !g_challenge.dailyCompleted
+            && !f->dailyReported;
+
+        if (!hitRoulette && !hitDaily) return;
+
+        if (hitRoulette) f->rouletteReported = true;
+        if (hitDaily) f->dailyReported = true;
+
+        submitChallengeProgress(f->levelId, pct, [](bool ok, std::string msg) {
+            if (ok && !msg.empty()) {
+                Notification::create(msg, NotificationIcon::Success, 3.5f)->show();
+            }
+        });
+    }
 
     void recordRun(int startPct, int endPct, int attemptIdx) {
         if (endPct - startPct < 20) return;
@@ -715,14 +1075,20 @@ class $modify(VectorPlayLayer, PlayLayer) {
     bool init(GJGameLevel* level, bool useReplay, bool dontCreateObjects) {
         if (!PlayLayer::init(level, useReplay, dontCreateObjects)) return false;
 
+        int lvlId = level ? level->m_levelID.value() : 0;
+        bool isChallengeLevel = lvlId > 0 && (
+            (g_challenge.hasRoulette && lvlId == g_challenge.rouletteLevelId) ||
+            (g_challenge.dailyLevelId > 0 && lvlId == g_challenge.dailyLevelId)
+        );
+
         if (
-            isTrackableDemon(level)
+            (isTrackableDemon(level) || isChallengeLevel)
             && !getAuthToken().empty()
             && Mod::get()->getSettingValue<bool>("auto-sync-live")
         ) {
             auto* f = m_fields.self();
             f->active = true;
-            f->levelId = level->m_levelID.value();
+            f->levelId = lvlId;
             f->levelName = std::string(level->m_levelName);
             f->creatorName = std::string(level->m_creatorName);
             f->difficulty = demonDifficultyToString(level->m_demonDifficulty);
@@ -763,6 +1129,7 @@ class $modify(VectorPlayLayer, PlayLayer) {
             f->normalDeaths[pct]++;
             if (f->attemptStartPct == 0) {
                 f->bestNormalPercent = std::max(f->bestNormalPercent, pct);
+                this->checkChallengeSubmit(pct);
             }
             this->recordRun(f->attemptStartPct, pct, f->attemptsDelta);
         }
@@ -781,6 +1148,7 @@ class $modify(VectorPlayLayer, PlayLayer) {
         } else if (f->attemptStartPct == 0) {
             f->bestNormalPercent = 100;
             this->recordRun(0, 100, f->attemptsDelta);
+            this->checkChallengeSubmit(100);
         } else {
             this->recordRun(f->attemptStartPct, 100, f->attemptsDelta);
         }

@@ -6,9 +6,9 @@
   },
   "id": "vectorgd.tracker",
   "name": "VectorGD Tracker",
-  "version": "v1.0.0",
+  "version": "v1.1.0",
   "developer": "VectorGD",
-  "description": "Automatic demon progression, death map, best runs & Skill Profile telemetry for VECTOR.GD",
+  "description": "Automatic demon progression, death map, best runs, in-game Demon Roulette & Daily Demon for VECTOR.GD",
   "dependencies": {
     "geode.node-ids": ">=v1.22.0"
   },
@@ -16,13 +16,19 @@
     "server-url": {
       "type": "string",
       "name": "Server URL",
-      "description": "VECTOR.GD backend URL (use http://localhost:3000 for local testing, or your live site domain).",
-      "default": "http://localhost:3000"
+      "description": "VECTOR.GD backend URL (default: https://vectorgd.vercel.app).",
+      "default": "https://vectorgd.vercel.app"
     },
     "auto-sync-live": {
       "type": "bool",
       "name": "Auto-sync Live sessions",
       "description": "Automatically send demon attempts, deaths and best runs after completing or quitting a level.",
+      "default": true
+    },
+    "auto-roulette-submit": {
+      "type": "bool",
+      "name": "Auto-submit Roulette & Daily",
+      "description": "Automatically advance your active Demon Roulette run and Daily Demon streak when reaching the target percentage in-game.",
       "default": true
     }
   }
