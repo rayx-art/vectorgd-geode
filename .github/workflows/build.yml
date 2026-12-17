@@ -30,10 +30,30 @@ jobs:
           $mod = Get-Content mod.json -Raw | ConvertFrom-Json
           $tag = [string]$mod.version
           if (-not $tag.StartsWith("v")) { $tag = "v$tag" }
+          $outPath = "${{ steps.build.outputs.build-output }}"
+          $geodeFile = $null
+          if ($outPath -and (Test-Path -Path $outPath -PathType Leaf)) {
+            $geodeFile = Get-Item -Path $outPath
+          } elseif ($outPath -and (Test-Path -Path $outPath -PathType Container)) {
+            $geodeFile = Get-ChildItem -Path $outPath -Filter "*.geode" -File -Recurse | Select-Object -First 1
+          }
+          if (-not $geodeFile) {
+            $geodeFile = Get-ChildItem -Path "." -Filter "*.geode" -File -Recurse | Select-Object -First 1
+          }
+          if (-not $geodeFile) {
+            Write-Error "No .geode file found (build-output='$outPath')."
+            exit 1
+          }
+          Remove-Item -Recurse -Force dist -ErrorAction SilentlyContinue
           New-Item -ItemType Directory -Force -Path dist | Out-Null
-          Copy-Item -Path "${{ steps.build.outputs.build-output }}" -Destination "dist/vectorgd.tracker.geode" -Force
+          Copy-Item -Path $geodeFile.FullName -Destination "dist/vectorgd.tracker.geode" -Force
+          if (-not (Test-Path -Path "dist/vectorgd.tracker.geode" -PathType Leaf)) {
+            Write-Error "Failed to prepare dist/vectorgd.tracker.geode as a file."
+            exit 1
+          }
+          $sizeBytes = (Get-Item "dist/vectorgd.tracker.geode").Length
           "tag=$tag" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
-          Write-Output "Prepared dist/vectorgd.tracker.geode for $tag"
+          Write-Output "Prepared dist/vectorgd.tracker.geode ($sizeBytes bytes) from $($geodeFile.FullName) for $tag"
 
       - name: Upload .geode artifact
         uses: actions/upload-artifact@v4
@@ -48,6 +68,7 @@ jobs:
           name: VectorGD Tracker ${{ steps.prep.outputs.tag }}
           target_commitish: ${{ github.sha }}
           files: dist/vectorgd.tracker.geode
+          fail_on_unmatched_files: true
           make_latest: true
           body: |
             ### VectorGD Tracker ${{ steps.prep.outputs.tag }} (Windows x64 · GD 2.2081 · Geode 5.11.2+)
