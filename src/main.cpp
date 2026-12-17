@@ -47,8 +47,12 @@ namespace {
         while (!url.empty() && (url.back() == '/' || url.back() == ' ')) {
             url.pop_back();
         }
-        if (url.empty()) {
-            return "https://vectorgd.vercel.app";
+        if (url.empty() || url == "http://localhost:3000" || url == "http://127.0.0.1:3000") {
+            std::string const liveUrl = "https://vectorgd.vercel.app";
+            if (url != liveUrl) {
+                Mod::get()->setSettingValue<std::string>("server-url", liveUrl);
+            }
+            return liveUrl;
         }
         return url;
     }
