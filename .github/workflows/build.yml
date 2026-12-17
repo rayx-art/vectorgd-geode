@@ -33,6 +33,7 @@ jobs:
           New-Item -ItemType Directory -Force -Path dist | Out-Null
           Copy-Item -Path "${{ steps.build.outputs.build-output }}" -Destination "dist/vectorgd.tracker.geode" -Force
           "tag=$tag" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+          Write-Output "Prepared dist/vectorgd.tracker.geode for $tag"
 
       - name: Upload .geode artifact
         uses: actions/upload-artifact@v4
@@ -41,30 +42,16 @@ jobs:
           path: ${{ steps.build.outputs.build-output }}
 
       - name: Publish GitHub Release
-        shell: pwsh
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          $tag = "${{ steps.prep.outputs.tag }}"
-          $notes = @"
-          ### VectorGD Tracker $tag (Windows x64 · GD 2.2081 · Geode 5.11.2+)
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.prep.outputs.tag }}
+          name: VectorGD Tracker ${{ steps.prep.outputs.tag }}
+          target_commitish: ${{ github.sha }}
+          files: dist/vectorgd.tracker.geode
+          make_latest: true
+          body: |
+            ### VectorGD Tracker ${{ steps.prep.outputs.tag }} (Windows x64 · GD 2.2081 · Geode 5.11.2+)
 
-          1. Download `vectorgd.tracker.geode` below.
-          2. Copy it into your Geometry Dash `geode/mods` folder (or open via Geode).
-          3. Launch Geometry Dash, open **VECTOR.GD** -> **Account & Sync**, paste the 8-character code from [vectorgd.vercel.app/settings](https://vectorgd.vercel.app/settings), and click **Connect**.
-          "@
-          $prevPref = $ErrorActionPreference
-          $ErrorActionPreference = "Continue"
-          gh release view $tag *> $null
-          $exists = ($LASTEXITCODE -eq 0)
-          $ErrorActionPreference = $prevPref
-
-          if ($exists) {
-            gh release upload $tag "dist/vectorgd.tracker.geode" --clobber
-            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-            gh release edit $tag --latest --notes $notes
-            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          } else {
-            gh release create $tag "dist/vectorgd.tracker.geode" --target "${{ github.sha }}" --title "VectorGD Tracker $tag" --notes $notes --latest
-            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          }
+            1. Download `vectorgd.tracker.geode` below.
+            2. Copy it into your Geometry Dash `geode/mods` folder (or open via Geode).
+            3. Launch Geometry Dash, open **VECTOR.GD** -> **Account & Sync**, paste the 8-character code from [vectorgd.vercel.app/settings](https://vectorgd.vercel.app/settings), and click **Connect**.
