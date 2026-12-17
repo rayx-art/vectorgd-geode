@@ -6,9 +6,9 @@
   },
   "id": "vectorgd.tracker",
   "name": "VectorGD Tracker",
-  "version": "v1.1.1",
+  "version": "v1.2.0",
   "developer": "VectorGD",
-  "description": "Automatic demon progression, death map, best runs, in-game Demon Roulette & Daily Demon for VECTOR.GD",
+  "description": "VECTOR.GD dark-glass HUD, live demon telemetry, in-game Demon Roulette (play, skip, new run) & Daily Demon",
   "dependencies": {
     "geode.node-ids": ">=v1.22.0"
   },

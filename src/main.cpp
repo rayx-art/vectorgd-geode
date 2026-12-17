@@ -24,23 +24,48 @@
 using namespace geode::prelude;
 
 namespace {
+    struct PresetOption {
+        char const* id;
+        char const* shortLabel;
+    };
+
+    constexpr std::array<PresetOption, 7> PRESET_OPTIONS = {{
+        { "auto", "Tier: Auto" },
+        { "t1_5", "Tier: 1-5" },
+        { "t4_10", "Tier: 4-10" },
+        { "t8_15", "Tier: 8-15" },
+        { "t13_21", "Tier: 13-21" },
+        { "t20_28", "Tier: 20-28" },
+        { "t25_39", "Tier: 25-39" },
+    }};
+
     struct ActiveChallengeState {
         bool loaded = false;
         bool hasRoulette = false;
         int rouletteLevelId = 0;
         std::string rouletteLevelName;
+        std::string rouletteDifficulty;
         int rouletteTargetPct = 1;
         int roulettePassed = 0;
+        int rouletteSkips = 0;
         std::string roulettePreset;
+        int selectedPresetIdx = 0;
 
         int dailyLevelId = 0;
         std::string dailyLevelName;
+        std::string dailyDifficulty;
         bool dailyCompleted = false;
         int dailyStreak = 0;
     };
 
     // Accessed strictly on the Cocos2d main thread
     ActiveChallengeState g_challenge;
+
+    std::string truncateDisplay(std::string const& s, size_t maxLen) {
+        if (s.size() <= maxLen) return s;
+        if (maxLen <= 3) return s.substr(0, maxLen);
+        return s.substr(0, maxLen - 3) + "...";
+    }
 
     std::string getServerUrl() {
         auto url = Mod::get()->getSettingValue<std::string>("server-url");
@@ -136,6 +161,61 @@ namespace {
         }
     }
 
+    CCNode* createGlassBox(
+        float w,
+        float h,
+        ccColor3B fillColor,
+        ccColor3B borderColor,
+        GLubyte fillAlpha = 235,
+        GLubyte borderAlpha = 110
+    ) {
+        auto* root = CCNode::create();
+        root->setContentSize({ w, h });
+        root->setAnchorPoint({ 0.5f, 0.5f });
+
+        if (auto* border = CCScale9Sprite::create("square02b_001.png")) {
+            border->setContentSize({ w + 2.f, h + 2.f });
+            border->setColor(borderColor);
+            border->setOpacity(borderAlpha);
+            border->setPosition({ w / 2.f, h / 2.f });
+            root->addChild(border);
+        }
+        if (auto* fill = CCScale9Sprite::create("square02b_001.png")) {
+            fill->setContentSize({ w, h });
+            fill->setColor(fillColor);
+            fill->setOpacity(fillAlpha);
+            fill->setPosition({ w / 2.f, h / 2.f });
+            root->addChild(fill);
+        }
+        return root;
+    }
+
+    CCMenuItemSpriteExtra* createVectorButton(
+        std::string const& text,
+        float w,
+        float h,
+        ccColor3B fillColor,
+        ccColor3B borderColor,
+        ccColor3B textColor,
+        std::function<void(CCObject*)> cb,
+        GLubyte fillAlpha = 240,
+        GLubyte borderAlpha = 185
+    ) {
+        auto* container = createGlassBox(w, h, fillColor, borderColor, fillAlpha, borderAlpha);
+        if (auto* lbl = CCLabelBMFont::create(text.c_str(), "bigFont.fnt")) {
+            lbl->setScale(0.36f);
+            float maxW = std::max(20.f, w - 12.f);
+            float curW = lbl->getScaledContentSize().width;
+            if (curW > maxW && curW > 0.f) {
+                lbl->setScale(lbl->getScale() * (maxW / curW));
+            }
+            lbl->setColor(textColor);
+            lbl->setPosition({ w / 2.f, h / 2.f + 0.5f });
+            container->addChild(lbl);
+        }
+        return CCMenuItemExt::createSpriteExtra(container, std::move(cb));
+    }
+
     void fetchActiveChallenge(std::function<void(bool, std::string)> onDone = nullptr) {
         std::string token = getAuthToken();
         if (token.empty()) {
@@ -149,7 +229,7 @@ namespace {
 
         web::WebRequest req;
         req.header("Authorization", fmt::format("Bearer {}", token));
-        req.userAgent("VectorGD-Geode/1.1.0");
+        req.userAgent("VectorGD-Geode/1.2.0");
         req.timeout(std::chrono::seconds(15));
 
         std::string endpoint = fmt::format("{}/api/geode/roulette", getServerUrl());
@@ -160,6 +240,7 @@ namespace {
                 bool ok = false;
                 std::string msg = "Challenge check failed";
                 ActiveChallengeState parsed;
+                parsed.selectedPresetIdx = g_challenge.selectedPresetIdx;
 
                 if (auto jsonRes = res.json(); jsonRes.isOk()) {
                     auto obj = jsonRes.unwrap();
@@ -169,12 +250,15 @@ namespace {
                         parsed.hasRoulette = obj["hasRoulette"].asBool().unwrapOr(false);
                         parsed.rouletteLevelId = static_cast<int>(obj["levelId"].asInt().unwrapOr(0));
                         parsed.rouletteLevelName = obj["levelName"].asString().unwrapOr("");
+                        parsed.rouletteDifficulty = obj["difficulty"].asString().unwrapOr("");
                         parsed.rouletteTargetPct = static_cast<int>(obj["targetPct"].asInt().unwrapOr(1));
                         parsed.roulettePassed = static_cast<int>(obj["passedCount"].asInt().unwrapOr(0));
+                        parsed.rouletteSkips = static_cast<int>(obj["skipsCount"].asInt().unwrapOr(0));
                         parsed.roulettePreset = obj["presetLabel"].asString().unwrapOr("");
 
                         parsed.dailyLevelId = static_cast<int>(obj["dailyLevelId"].asInt().unwrapOr(0));
                         parsed.dailyLevelName = obj["dailyLevelName"].asString().unwrapOr("");
+                        parsed.dailyDifficulty = obj["dailyDifficulty"].asString().unwrapOr("");
                         parsed.dailyCompleted = obj["dailyCompleted"].asBool().unwrapOr(false);
                         parsed.dailyStreak = static_cast<int>(obj["dailyStreak"].asInt().unwrapOr(0));
                         msg = "Challenges updated";
@@ -189,7 +273,101 @@ namespace {
 
                 geode::queueInMainThread([ok, msg, parsed, onDone]() {
                     if (ok) {
+                        int keepPreset = g_challenge.selectedPresetIdx;
                         g_challenge = parsed;
+                        g_challenge.selectedPresetIdx = keepPreset;
+                    }
+                    if (onDone) {
+                        onDone(ok, msg);
+                    }
+                });
+            }
+        );
+    }
+
+    void sendRouletteAction(
+        std::string const& action,
+        std::string const& presetId,
+        std::function<void(bool, std::string)> onDone = nullptr
+    ) {
+        std::string token = getAuthToken();
+        if (token.empty()) {
+            if (onDone) {
+                geode::queueInMainThread([onDone]() {
+                    onDone(false, "Connect account first");
+                });
+            }
+            return;
+        }
+
+        auto payload = matjson::makeObject({
+            { "action", action },
+            { "presetId", presetId },
+        });
+
+        web::WebRequest req;
+        req.header("Content-Type", "application/json");
+        req.header("Authorization", fmt::format("Bearer {}", token));
+        req.userAgent("VectorGD-Geode/1.2.0");
+        req.timeout(std::chrono::seconds(20));
+        req.bodyJSON(payload);
+
+        std::string endpoint = fmt::format("{}/api/geode/roulette", getServerUrl());
+
+        async::spawn(
+            req.post(endpoint),
+            [action, onDone](web::WebResponse res) {
+                bool ok = false;
+                std::string msg = "Action failed";
+                bool hasR = false;
+                int lvlId = 0;
+                std::string lvlName;
+                std::string diff;
+                int target = 1;
+                int passed = 0;
+                int skips = 0;
+                std::string presetLbl;
+
+                if (auto jsonRes = res.json(); jsonRes.isOk()) {
+                    auto obj = jsonRes.unwrap();
+                    if (res.ok() && obj["ok"].asBool().unwrapOr(false)) {
+                        ok = true;
+                        hasR = obj["hasRoulette"].asBool().unwrapOr(false);
+                        lvlId = static_cast<int>(obj["levelId"].asInt().unwrapOr(0));
+                        lvlName = obj["levelName"].asString().unwrapOr("");
+                        diff = obj["difficulty"].asString().unwrapOr("");
+                        target = static_cast<int>(obj["targetPct"].asInt().unwrapOr(1));
+                        passed = static_cast<int>(obj["passedCount"].asInt().unwrapOr(0));
+                        skips = static_cast<int>(obj["skipsCount"].asInt().unwrapOr(0));
+                        presetLbl = obj["presetLabel"].asString().unwrapOr("");
+
+                        if (action == "skip") {
+                            msg = hasR ? fmt::format("Skipped -> {} ({}%+)", lvlName, target) : "Queue finished";
+                        } else {
+                            msg = fmt::format("New Run: {} ({}%+)", lvlName, target);
+                        }
+                    } else {
+                        msg = obj["modError"].asString().unwrapOr(
+                            obj["error"].asString().unwrapOr(fmt::format("HTTP {}", res.code()))
+                        );
+                    }
+                } else if (!res.ok()) {
+                    msg = fmt::format("HTTP {}", res.code());
+                }
+
+                geode::queueInMainThread([ok, msg, hasR, lvlId, lvlName, diff, target, passed, skips, presetLbl, onDone]() {
+                    if (ok) {
+                        g_challenge.loaded = true;
+                        g_challenge.hasRoulette = hasR;
+                        g_challenge.rouletteLevelId = lvlId;
+                        g_challenge.rouletteLevelName = lvlName;
+                        g_challenge.rouletteDifficulty = diff;
+                        g_challenge.rouletteTargetPct = target;
+                        g_challenge.roulettePassed = passed;
+                        g_challenge.rouletteSkips = skips;
+                        if (!presetLbl.empty()) {
+                            g_challenge.roulettePreset = presetLbl;
+                        }
                     }
                     if (onDone) {
                         onDone(ok, msg);
@@ -208,6 +386,7 @@ namespace {
         if (token.empty() || levelId <= 0) return;
 
         auto payload = matjson::makeObject({
+            { "action", "progress" },
             { "levelId", levelId },
             { "achievedPct", achievedPct },
         });
@@ -215,7 +394,7 @@ namespace {
         web::WebRequest req;
         req.header("Content-Type", "application/json");
         req.header("Authorization", fmt::format("Bearer {}", token));
-        req.userAgent("VectorGD-Geode/1.1.0");
+        req.userAgent("VectorGD-Geode/1.2.0");
         req.timeout(std::chrono::seconds(15));
         req.bodyJSON(payload);
 
@@ -307,7 +486,7 @@ namespace {
         web::WebRequest req;
         req.header("Content-Type", "application/json");
         req.header("Authorization", fmt::format("Bearer {}", token));
-        req.userAgent("VectorGD-Geode/1.1.0");
+        req.userAgent("VectorGD-Geode/1.2.0");
         req.timeout(std::chrono::seconds(20));
         req.bodyJSON(payload);
 
@@ -405,76 +584,168 @@ namespace {
 
 class VectorPopup : public geode::Popup {
 protected:
-    CCLabelBMFont* m_statusLabel = nullptr;
-    CCLabelBMFont* m_urlLabel = nullptr;
-    CCLabelBMFont* m_rouletteLabel = nullptr;
-    CCLabelBMFont* m_dailyLabel = nullptr;
+    CCLabelBMFont* m_statusPill = nullptr;
+
+    // Tab switching
+    bool m_showChallenges = true;
+    CCNode* m_tabChallengesActiveBg = nullptr;
+    CCNode* m_tabAccountActiveBg = nullptr;
+    CCNode* m_challengesTab = nullptr;
+    CCNode* m_accountTab = nullptr;
+    std::vector<CCMenu*> m_challengesMenus;
+    std::vector<CCMenu*> m_accountMenus;
+
+    // Challenges tab labels
+    CCLabelBMFont* m_rouletteMetaLbl = nullptr;
+    CCLabelBMFont* m_rouletteNameLbl = nullptr;
+    CCLabelBMFont* m_rouletteTargetLbl = nullptr;
+    CCLabelBMFont* m_rouletteSubLbl = nullptr;
+    CCLabelBMFont* m_presetBtnLbl = nullptr;
+
+    CCLabelBMFont* m_dailyStreakLbl = nullptr;
+    CCLabelBMFont* m_dailyNameLbl = nullptr;
+    CCLabelBMFont* m_dailyStatusLbl = nullptr;
+
+    // Account tab labels
+    CCLabelBMFont* m_accStatusLbl = nullptr;
+    CCLabelBMFont* m_urlLbl = nullptr;
     TextInput* m_codeInput = nullptr;
     bool m_busy = false;
 
+    void switchTab(bool showChallenges) {
+        m_showChallenges = showChallenges;
+        if (m_challengesTab) m_challengesTab->setVisible(showChallenges);
+        for (auto* m : m_challengesMenus) {
+            if (m) {
+                m->setVisible(showChallenges);
+                m->setTouchEnabled(showChallenges);
+            }
+        }
+        if (m_accountTab) m_accountTab->setVisible(!showChallenges);
+        for (auto* m : m_accountMenus) {
+            if (m) {
+                m->setVisible(!showChallenges);
+                m->setTouchEnabled(!showChallenges);
+            }
+        }
+        if (m_tabChallengesActiveBg) m_tabChallengesActiveBg->setVisible(showChallenges);
+        if (m_tabAccountActiveBg) m_tabAccountActiveBg->setVisible(!showChallenges);
+    }
+
     void refreshChallengeLabels() {
-        if (!m_rouletteLabel || !m_dailyLabel) return;
+        int presetIdx = std::clamp(
+            g_challenge.selectedPresetIdx,
+            0,
+            static_cast<int>(PRESET_OPTIONS.size()) - 1
+        );
+        if (m_presetBtnLbl) {
+            m_presetBtnLbl->setString(PRESET_OPTIONS[presetIdx].shortLabel);
+        }
+
         if (getAuthToken().empty()) {
-            m_rouletteLabel->setString("Roulette: Connect account first");
-            m_rouletteLabel->setColor({ 160, 175, 200 });
-            m_dailyLabel->setString("Daily Demon: Connect account to view");
-            m_dailyLabel->setColor({ 160, 175, 200 });
+            if (m_rouletteMetaLbl) m_rouletteMetaLbl->setString("Not connected");
+            if (m_rouletteNameLbl) {
+                m_rouletteNameLbl->setString("Link account first");
+                m_rouletteNameLbl->setColor({ 148, 163, 184 });
+            }
+            if (m_rouletteTargetLbl) m_rouletteTargetLbl->setString("--%");
+            if (m_rouletteSubLbl) m_rouletteSubLbl->setString("Open Account tab -> paste 8-char code");
+            if (m_dailyStreakLbl) m_dailyStreakLbl->setString("Streak: 0d");
+            if (m_dailyNameLbl) m_dailyNameLbl->setString("Daily Demon locked");
+            if (m_dailyStatusLbl) {
+                m_dailyStatusLbl->setString("OFFLINE");
+                m_dailyStatusLbl->setColor({ 148, 163, 184 });
+            }
             return;
         }
 
         if (!g_challenge.loaded) {
-            m_rouletteLabel->setString("Roulette: Loading from server...");
-            m_rouletteLabel->setColor({ 200, 210, 230 });
-            m_dailyLabel->setString("Daily Demon: Loading...");
-            m_dailyLabel->setColor({ 200, 210, 230 });
+            if (m_rouletteMetaLbl) m_rouletteMetaLbl->setString("Syncing...");
+            if (m_rouletteNameLbl) {
+                m_rouletteNameLbl->setString("Loading Roulette...");
+                m_rouletteNameLbl->setColor({ 203, 213, 225 });
+            }
+            if (m_rouletteTargetLbl) m_rouletteTargetLbl->setString("...");
+            if (m_rouletteSubLbl) m_rouletteSubLbl->setString("Fetching from vectorgd.vercel.app");
+            if (m_dailyNameLbl) m_dailyNameLbl->setString("Loading Daily Demon...");
             return;
         }
 
-        if (g_challenge.hasRoulette && g_challenge.rouletteLevelId > 0) {
-            std::string rTxt = fmt::format(
-                "Roulette: {} ({}%+) [Done: {}]",
-                g_challenge.rouletteLevelName,
-                g_challenge.rouletteTargetPct,
-                g_challenge.roulettePassed
+        if (m_rouletteMetaLbl) {
+            m_rouletteMetaLbl->setString(
+                fmt::format("Done: {}  |  Skips: {}", g_challenge.roulettePassed, g_challenge.rouletteSkips).c_str()
             );
-            m_rouletteLabel->setString(rTxt.c_str());
-            m_rouletteLabel->setColor({ 96, 165, 250 });
+        }
+
+        if (g_challenge.hasRoulette && g_challenge.rouletteLevelId > 0) {
+            if (m_rouletteNameLbl) {
+                m_rouletteNameLbl->setString(truncateDisplay(g_challenge.rouletteLevelName, 22).c_str());
+                m_rouletteNameLbl->setColor({ 248, 250, 252 });
+            }
+            if (m_rouletteTargetLbl) {
+                m_rouletteTargetLbl->setString(fmt::format("{}%+", g_challenge.rouletteTargetPct).c_str());
+                m_rouletteTargetLbl->setColor({ 56, 189, 248 });
+            }
+            if (m_rouletteSubLbl) {
+                std::string diff = g_challenge.rouletteDifficulty.empty() ? "Demon" : g_challenge.rouletteDifficulty;
+                m_rouletteSubLbl->setString(fmt::format("{}  |  ID {}", diff, g_challenge.rouletteLevelId).c_str());
+            }
         } else {
-            m_rouletteLabel->setString("Roulette: No active run (start on site)");
-            m_rouletteLabel->setColor({ 170, 185, 210 });
+            if (m_rouletteNameLbl) {
+                m_rouletteNameLbl->setString("No active run");
+                m_rouletteNameLbl->setColor({ 148, 163, 184 });
+            }
+            if (m_rouletteTargetLbl) m_rouletteTargetLbl->setString("NEW");
+            if (m_rouletteSubLbl) {
+                m_rouletteSubLbl->setString("Pick Tier and click New Run to start");
+            }
+        }
+
+        if (m_dailyStreakLbl) {
+            m_dailyStreakLbl->setString(fmt::format("Streak: {}d", g_challenge.dailyStreak).c_str());
         }
 
         if (g_challenge.dailyLevelId > 0) {
-            std::string dTxt = fmt::format(
-                "Daily: {} [{}] (Streak: {}d)",
-                g_challenge.dailyLevelName,
-                g_challenge.dailyCompleted ? "DONE" : "OPEN",
-                g_challenge.dailyStreak
-            );
-            m_dailyLabel->setString(dTxt.c_str());
-            m_dailyLabel->setColor(g_challenge.dailyCompleted ? ccColor3B{ 74, 222, 128 } : ccColor3B{ 251, 191, 36 });
+            if (m_dailyNameLbl) {
+                m_dailyNameLbl->setString(truncateDisplay(g_challenge.dailyLevelName, 24).c_str());
+                m_dailyNameLbl->setColor({ 248, 250, 252 });
+            }
+            if (m_dailyStatusLbl) {
+                m_dailyStatusLbl->setString(g_challenge.dailyCompleted ? "DONE" : "OPEN");
+                m_dailyStatusLbl->setColor(
+                    g_challenge.dailyCompleted ? ccColor3B{ 52, 211, 153 } : ccColor3B{ 251, 191, 36 }
+                );
+            }
         } else {
-            m_dailyLabel->setString("Daily Demon: Unavailable");
-            m_dailyLabel->setColor({ 170, 185, 210 });
+            if (m_dailyNameLbl) m_dailyNameLbl->setString("Daily Demon unavailable");
+            if (m_dailyStatusLbl) {
+                m_dailyStatusLbl->setString("--");
+                m_dailyStatusLbl->setColor({ 148, 163, 184 });
+            }
         }
     }
 
     void refreshStatus() {
-        if (!m_statusLabel) return;
         std::string token = getAuthToken();
-        if (token.empty()) {
-            m_statusLabel->setString("Status: Not connected");
-            m_statusLabel->setColor({ 248, 113, 113 });
-        } else {
-            std::string user = getLinkedUser();
-            std::string text = user.empty()
-                ? "Status: Connected"
-                : fmt::format("Status: Connected ({})", user);
-            m_statusLabel->setString(text.c_str());
-            m_statusLabel->setColor({ 74, 222, 128 });
+        std::string user = getLinkedUser();
+        bool connected = !token.empty();
+
+        if (m_statusPill) {
+            std::string pill = connected
+                ? (user.empty() ? "Connected" : user)
+                : "Offline";
+            m_statusPill->setString(pill.c_str());
+            m_statusPill->setColor(connected ? ccColor3B{ 52, 211, 153 } : ccColor3B{ 248, 113, 113 });
         }
-        if (m_urlLabel) {
-            m_urlLabel->setString(fmt::format("Server: {}", getServerUrl()).c_str());
+        if (m_accStatusLbl) {
+            std::string txt = connected
+                ? (user.empty() ? "Status: Connected" : fmt::format("Status: Connected ({})", user))
+                : "Status: Not connected";
+            m_accStatusLbl->setString(txt.c_str());
+            m_accStatusLbl->setColor(connected ? ccColor3B{ 52, 211, 153 } : ccColor3B{ 248, 113, 113 });
+        }
+        if (m_urlLbl) {
+            m_urlLbl->setString(fmt::format("Server: {}", getServerUrl()).c_str());
         }
         this->refreshChallengeLabels();
     }
@@ -500,7 +771,7 @@ protected:
 
         web::WebRequest req;
         req.header("Content-Type", "application/json");
-        req.userAgent("VectorGD-Geode/1.1.0");
+        req.userAgent("VectorGD-Geode/1.2.0");
         req.timeout(std::chrono::seconds(15));
         req.bodyJSON(body);
 
@@ -532,9 +803,9 @@ protected:
                     geode::queueInMainThread([self, code, account, serverUrl]() {
                         argon::clearToken(account);
                         if (auto popup = self.lock()) {
-                            if (popup->m_statusLabel) {
-                                popup->m_statusLabel->setString("Status: Refreshing Argon token...");
-                                popup->m_statusLabel->setColor({ 250, 204, 21 });
+                            if (popup->m_accStatusLbl) {
+                                popup->m_accStatusLbl->setString("Status: Refreshing Argon...");
+                                popup->m_accStatusLbl->setColor({ 250, 204, 21 });
                             }
                         }
                         async::spawn(
@@ -543,9 +814,6 @@ protected:
                                 std::string nextToken = retryRes.isOk()
                                     ? std::move(retryRes).unwrap()
                                     : std::string();
-                                if (retryRes.isErr()) {
-                                    log::warn("VectorGD Argon retry failed ({}), using direct pair", retryRes.unwrapErr());
-                                }
                                 submitPairRequest(self, code, account, serverUrl, nextToken, false);
                             }
                         );
@@ -566,6 +834,7 @@ protected:
                         if (auto popup = self.lock()) {
                             popup->m_busy = false;
                             popup->refreshStatus();
+                            popup->switchTab(true);
                         }
 
                         fetchActiveChallenge([self](bool, std::string) {
@@ -637,9 +906,9 @@ protected:
         }
 
         m_busy = true;
-        if (m_statusLabel) {
-            m_statusLabel->setString("Status: Verifying via Argon...");
-            m_statusLabel->setColor({ 250, 204, 21 });
+        if (m_accStatusLbl) {
+            m_accStatusLbl->setString("Status: Connecting...");
+            m_accStatusLbl->setColor({ 250, 204, 21 });
         }
 
         WeakRef<VectorPopup> self(this);
@@ -652,18 +921,8 @@ protected:
                 if (argonRes.isOk()) {
                     argonToken = std::move(argonRes).unwrap();
                 } else {
-                    std::string err = argonRes.unwrapErr();
-                    log::warn("VectorGD Argon timed out/failed ({}), falling back to direct pair", err);
-                    geode::queueInMainThread([self]() {
-                        if (auto popup = self.lock()) {
-                            if (popup->m_statusLabel) {
-                                popup->m_statusLabel->setString("Status: Argon timeout, direct pair...");
-                                popup->m_statusLabel->setColor({ 250, 204, 21 });
-                            }
-                        }
-                    });
+                    log::warn("VectorGD Argon timed out ({}), using direct pair fallback", argonRes.unwrapErr());
                 }
-
                 submitPairRequest(self, code, account, serverUrl, argonToken, !argonToken.empty());
             }
         );
@@ -677,9 +936,9 @@ protected:
         }
 
         m_busy = true;
-        if (m_statusLabel) {
-            m_statusLabel->setString("Status: Syncing legacy save...");
-            m_statusLabel->setColor({ 250, 204, 21 });
+        if (m_accStatusLbl) {
+            m_accStatusLbl->setString("Status: Syncing legacy save...");
+            m_accStatusLbl->setColor({ 250, 204, 21 });
         }
 
         WeakRef<VectorPopup> self(this);
@@ -708,11 +967,12 @@ protected:
 
     void onPlayRouletteClicked(CCObject*) {
         if (getAuthToken().empty()) {
+            this->switchTab(false);
             Notification::create("Connect VectorGD first", NotificationIcon::Warning)->show();
             return;
         }
         if (!g_challenge.hasRoulette || g_challenge.rouletteLevelId <= 0) {
-            Notification::create("Start a Demon Roulette run on VECTOR.GD first", NotificationIcon::Info, 2.5f)->show();
+            Notification::create("Click New Run to start a Roulette!", NotificationIcon::Info, 2.5f)->show();
             return;
         }
         int targetId = g_challenge.rouletteLevelId;
@@ -720,8 +980,82 @@ protected:
         openLevelInGD(targetId);
     }
 
+    void onSkipRouletteClicked(CCObject*) {
+        if (m_busy) return;
+        if (getAuthToken().empty()) {
+            this->switchTab(false);
+            Notification::create("Connect VectorGD first", NotificationIcon::Warning)->show();
+            return;
+        }
+        if (!g_challenge.hasRoulette || g_challenge.rouletteLevelId <= 0) {
+            Notification::create("No active Roulette run — click New Run!", NotificationIcon::Warning)->show();
+            return;
+        }
+
+        m_busy = true;
+        if (m_rouletteNameLbl) {
+            m_rouletteNameLbl->setString("Skipping level...");
+            m_rouletteNameLbl->setColor({ 251, 191, 36 });
+        }
+
+        WeakRef<VectorPopup> self(this);
+        sendRouletteAction("skip", "auto", [self](bool ok, std::string msg) {
+            if (auto popup = self.lock()) {
+                popup->m_busy = false;
+                popup->refreshChallengeLabels();
+            }
+            Notification::create(
+                msg,
+                ok ? NotificationIcon::Success : NotificationIcon::Warning,
+                2.5f
+            )->show();
+        });
+    }
+
+    void onNewRouletteClicked(CCObject*) {
+        if (m_busy) return;
+        if (getAuthToken().empty()) {
+            this->switchTab(false);
+            Notification::create("Connect VectorGD first", NotificationIcon::Warning)->show();
+            return;
+        }
+
+        m_busy = true;
+        if (m_rouletteNameLbl) {
+            m_rouletteNameLbl->setString("Rolling new Roulette...");
+            m_rouletteNameLbl->setColor({ 56, 189, 248 });
+        }
+
+        int idx = std::clamp(
+            g_challenge.selectedPresetIdx,
+            0,
+            static_cast<int>(PRESET_OPTIONS.size()) - 1
+        );
+        std::string presetId = PRESET_OPTIONS[idx].id;
+
+        WeakRef<VectorPopup> self(this);
+        sendRouletteAction("new_run", presetId, [self](bool ok, std::string msg) {
+            if (auto popup = self.lock()) {
+                popup->m_busy = false;
+                popup->refreshChallengeLabels();
+            }
+            Notification::create(
+                msg,
+                ok ? NotificationIcon::Success : NotificationIcon::Warning,
+                2.8f
+            )->show();
+        });
+    }
+
+    void onCyclePresetClicked(CCObject*) {
+        g_challenge.selectedPresetIdx =
+            (g_challenge.selectedPresetIdx + 1) % static_cast<int>(PRESET_OPTIONS.size());
+        this->refreshChallengeLabels();
+    }
+
     void onPlayDailyClicked(CCObject*) {
         if (getAuthToken().empty()) {
+            this->switchTab(false);
             Notification::create("Connect VectorGD first", NotificationIcon::Warning)->show();
             return;
         }
@@ -735,14 +1069,16 @@ protected:
     }
 
     void onRefreshChallengeClicked(CCObject*) {
+        if (m_busy) return;
         if (getAuthToken().empty()) {
+            this->switchTab(false);
             Notification::create("Connect VectorGD first", NotificationIcon::Warning)->show();
             return;
         }
         WeakRef<VectorPopup> self(this);
         fetchActiveChallenge([self](bool ok, std::string msg) {
             if (auto popup = self.lock()) {
-                popup->refreshChallengeLabels();
+                popup->refreshStatus();
             }
             Notification::create(
                 msg,
@@ -753,134 +1089,287 @@ protected:
     }
 
     bool init() {
-        if (!Popup::init(410.f, 295.f)) return false;
+        if (!Popup::init(430.f, 305.f)) return false;
 
-        this->setTitle("VECTOR.GD v1.1");
-
-        m_statusLabel = CCLabelBMFont::create("Status: Checking...", "bigFont.fnt");
-        m_statusLabel->setScale(0.38f);
-        m_mainLayer->addChildAtPosition(m_statusLabel, Anchor::Top, ccp(0, -44));
-
-        m_urlLabel = CCLabelBMFont::create("Server: ...", "chatFont.fnt");
-        if (m_urlLabel) {
-            m_urlLabel->setScale(0.60f);
-            m_urlLabel->setColor({ 180, 195, 220 });
-            m_mainLayer->addChildAtPosition(m_urlLabel, Anchor::Top, ccp(0, -61));
+        // Replace default brown GD popup background with sleek VECTOR.GD dark-glass theme
+        if (m_bgSprite) {
+            m_bgSprite->setVisible(false);
         }
+        auto* windowGlass = createGlassBox(430.f, 305.f, { 10, 14, 24 }, { 59, 130, 246 }, 248, 125);
+        windowGlass->setZOrder(-2);
+        m_mainLayer->addChildAtPosition(windowGlass, Anchor::Center);
 
-        m_codeInput = TextInput::create(210.f, "Pair Code", "bigFont.fnt");
+        // Header bar
+        auto* headerBar = createGlassBox(426.f, 40.f, { 18, 25, 44 }, { 59, 130, 246 }, 245, 70);
+        headerBar->setZOrder(-1);
+        m_mainLayer->addChildAtPosition(headerBar, Anchor::Top, ccp(0, -22));
+
+        auto* titleLbl = CCLabelBMFont::create("VECTOR.GD", "bigFont.fnt");
+        titleLbl->setScale(0.46f);
+        titleLbl->setColor({ 248, 250, 252 });
+        m_mainLayer->addChildAtPosition(titleLbl, Anchor::Top, ccp(-96, -22));
+
+        auto* verLbl = CCLabelBMFont::create("v1.2", "bigFont.fnt");
+        verLbl->setScale(0.32f);
+        verLbl->setColor({ 56, 189, 248 });
+        m_mainLayer->addChildAtPosition(verLbl, Anchor::Top, ccp(-20, -22));
+
+        m_statusPill = CCLabelBMFont::create("Offline", "bigFont.fnt");
+        m_statusPill->setScale(0.34f);
+        m_statusPill->setAnchorPoint({ 1.0f, 0.5f });
+        m_mainLayer->addChildAtPosition(m_statusPill, Anchor::Top, ccp(196, -22));
+
+        // Segmented Tab Switcher (Challenges | Account)
+        auto* tabTrack = createGlassBox(398.f, 28.f, { 15, 20, 34 }, { 71, 85, 105 }, 235, 95);
+        m_mainLayer->addChildAtPosition(tabTrack, Anchor::Top, ccp(0, -58));
+
+        m_tabChallengesActiveBg = createGlassBox(194.f, 22.f, { 37, 99, 235 }, { 96, 165, 250 }, 245, 190);
+        m_mainLayer->addChildAtPosition(m_tabChallengesActiveBg, Anchor::Top, ccp(-99, -58));
+
+        m_tabAccountActiveBg = createGlassBox(194.f, 22.f, { 37, 99, 235 }, { 96, 165, 250 }, 245, 190);
+        m_mainLayer->addChildAtPosition(m_tabAccountActiveBg, Anchor::Top, ccp(99, -58));
+
+        auto* tabMenu = CCMenu::create();
+        tabMenu->setContentSize({ 398.f, 28.f });
+        auto* tabChalBtn = createVectorButton(
+            "Challenges", 194.f, 22.f, { 0, 0, 0 }, { 0, 0, 0 }, { 248, 250, 252 },
+            [this](CCObject*) { this->switchTab(true); },
+            0, 0
+        );
+        auto* tabAccBtn = createVectorButton(
+            "Account & Sync", 194.f, 22.f, { 0, 0, 0 }, { 0, 0, 0 }, { 248, 250, 252 },
+            [this](CCObject*) { this->switchTab(false); },
+            0, 0
+        );
+        tabChalBtn->setPosition({ 100.f, 14.f });
+        tabAccBtn->setPosition({ 298.f, 14.f });
+        tabMenu->addChild(tabChalBtn);
+        tabMenu->addChild(tabAccBtn);
+        m_mainLayer->addChildAtPosition(tabMenu, Anchor::Top, ccp(0, -58));
+
+        // ================= CHALLENGES TAB =================
+        m_challengesTab = CCNode::create();
+        m_challengesTab->setContentSize(m_mainLayer->getContentSize());
+        m_challengesTab->setPosition({ 0.f, 0.f });
+        m_mainLayer->addChild(m_challengesTab);
+
+        // Card 1: Demon Roulette
+        auto* rouletteCard = createGlassBox(400.f, 122.f, { 16, 22, 37 }, { 59, 130, 246 }, 240, 95);
+        rouletteCard->setPosition({ 215.f, 166.f });
+        m_challengesTab->addChild(rouletteCard);
+
+        auto* rouletteBadge = CCLabelBMFont::create("DEMON ROULETTE", "bigFont.fnt");
+        rouletteBadge->setScale(0.28f);
+        rouletteBadge->setColor({ 96, 165, 250 });
+        rouletteBadge->setAnchorPoint({ 0.f, 0.5f });
+        rouletteBadge->setPosition({ 29.f, 212.f });
+        m_challengesTab->addChild(rouletteBadge);
+
+        m_rouletteMetaLbl = CCLabelBMFont::create("Done: 0  |  Skips: 0", "chatFont.fnt");
+        m_rouletteMetaLbl->setScale(0.58f);
+        m_rouletteMetaLbl->setColor({ 148, 163, 184 });
+        m_rouletteMetaLbl->setAnchorPoint({ 1.f, 0.5f });
+        m_rouletteMetaLbl->setPosition({ 401.f, 212.f });
+        m_challengesTab->addChild(m_rouletteMetaLbl);
+
+        m_rouletteNameLbl = CCLabelBMFont::create("Loading...", "bigFont.fnt");
+        m_rouletteNameLbl->setScale(0.42f);
+        m_rouletteNameLbl->setColor({ 248, 250, 252 });
+        m_rouletteNameLbl->setAnchorPoint({ 0.f, 0.5f });
+        m_rouletteNameLbl->setPosition({ 29.f, 184.f });
+        m_challengesTab->addChild(m_rouletteNameLbl);
+
+        m_rouletteTargetLbl = CCLabelBMFont::create("1%+", "bigFont.fnt");
+        m_rouletteTargetLbl->setScale(0.48f);
+        m_rouletteTargetLbl->setColor({ 56, 189, 248 });
+        m_rouletteTargetLbl->setAnchorPoint({ 1.f, 0.5f });
+        m_rouletteTargetLbl->setPosition({ 401.f, 184.f });
+        m_challengesTab->addChild(m_rouletteTargetLbl);
+
+        m_rouletteSubLbl = CCLabelBMFont::create("Click New Run or Play", "chatFont.fnt");
+        m_rouletteSubLbl->setScale(0.56f);
+        m_rouletteSubLbl->setColor({ 148, 163, 184 });
+        m_rouletteSubLbl->setAnchorPoint({ 0.f, 0.5f });
+        m_rouletteSubLbl->setPosition({ 29.f, 164.f });
+        m_challengesTab->addChild(m_rouletteSubLbl);
+
+        auto* rouletteMenu = CCMenu::create();
+        rouletteMenu->setContentSize({ 380.f, 30.f });
+        rouletteMenu->setPosition({ 215.f, 127.f });
+
+        auto* playRBtn = createVectorButton(
+            "Play", 78.f, 26.f, { 37, 99, 235 }, { 96, 165, 250 }, { 255, 255, 255 },
+            [this](CCObject* s) { this->onPlayRouletteClicked(s); }
+        );
+        auto* skipRBtn = createVectorButton(
+            "Skip", 74.f, 26.f, { 30, 41, 59 }, { 245, 158, 11 }, { 251, 191, 36 },
+            [this](CCObject* s) { this->onSkipRouletteClicked(s); }
+        );
+        auto* newRBtn = createVectorButton(
+            "New Run", 96.f, 26.f, { 30, 41, 59 }, { 59, 130, 246 }, { 226, 232, 240 },
+            [this](CCObject* s) { this->onNewRouletteClicked(s); }
+        );
+
+        auto* presetNode = createGlassBox(102.f, 26.f, { 20, 29, 48 }, { 71, 85, 105 }, 240, 175);
+        m_presetBtnLbl = CCLabelBMFont::create("Tier: Auto", "bigFont.fnt");
+        m_presetBtnLbl->setScale(0.32f);
+        m_presetBtnLbl->setColor({ 56, 189, 248 });
+        m_presetBtnLbl->setPosition({ 51.f, 13.5f });
+        presetNode->addChild(m_presetBtnLbl);
+        auto* presetBtn = CCMenuItemExt::createSpriteExtra(
+            presetNode,
+            [this](CCObject* s) { this->onCyclePresetClicked(s); }
+        );
+
+        rouletteMenu->addChild(playRBtn);
+        rouletteMenu->addChild(skipRBtn);
+        rouletteMenu->addChild(newRBtn);
+        rouletteMenu->addChild(presetBtn);
+        rouletteMenu->setLayout(RowLayout::create()->setGap(7.f)->setAutoScale(false));
+        rouletteMenu->updateLayout();
+        m_challengesTab->addChild(rouletteMenu);
+        m_challengesMenus.push_back(rouletteMenu);
+
+        // Card 2: Daily Demon
+        auto* dailyCard = createGlassBox(400.f, 82.f, { 16, 22, 37 }, { 52, 211, 153 }, 240, 80);
+        dailyCard->setPosition({ 215.f, 54.f });
+        m_challengesTab->addChild(dailyCard);
+
+        auto* dailyBadge = CCLabelBMFont::create("DAILY DEMON", "bigFont.fnt");
+        dailyBadge->setScale(0.28f);
+        dailyBadge->setColor({ 251, 191, 36 });
+        dailyBadge->setAnchorPoint({ 0.f, 0.5f });
+        dailyBadge->setPosition({ 29.f, 82.f });
+        m_challengesTab->addChild(dailyBadge);
+
+        m_dailyStreakLbl = CCLabelBMFont::create("Streak: 0d", "bigFont.fnt");
+        m_dailyStreakLbl->setScale(0.28f);
+        m_dailyStreakLbl->setColor({ 52, 211, 153 });
+        m_dailyStreakLbl->setAnchorPoint({ 1.f, 0.5f });
+        m_dailyStreakLbl->setPosition({ 401.f, 82.f });
+        m_challengesTab->addChild(m_dailyStreakLbl);
+
+        m_dailyNameLbl = CCLabelBMFont::create("Loading Daily...", "bigFont.fnt");
+        m_dailyNameLbl->setScale(0.38f);
+        m_dailyNameLbl->setColor({ 248, 250, 252 });
+        m_dailyNameLbl->setAnchorPoint({ 0.f, 0.5f });
+        m_dailyNameLbl->setPosition({ 29.f, 60.f });
+        m_challengesTab->addChild(m_dailyNameLbl);
+
+        m_dailyStatusLbl = CCLabelBMFont::create("OPEN", "bigFont.fnt");
+        m_dailyStatusLbl->setScale(0.34f);
+        m_dailyStatusLbl->setColor({ 251, 191, 36 });
+        m_dailyStatusLbl->setAnchorPoint({ 1.f, 0.5f });
+        m_dailyStatusLbl->setPosition({ 401.f, 60.f });
+        m_challengesTab->addChild(m_dailyStatusLbl);
+
+        auto* dailyMenu = CCMenu::create();
+        dailyMenu->setContentSize({ 380.f, 28.f });
+        dailyMenu->setPosition({ 215.f, 32.f });
+
+        auto* playDailyBtn = createVectorButton(
+            "Play Daily", 132.f, 24.f, { 5, 150, 105 }, { 52, 211, 153 }, { 255, 255, 255 },
+            [this](CCObject* s) { this->onPlayDailyClicked(s); }
+        );
+        auto* refreshBtn = createVectorButton(
+            "Refresh", 112.f, 24.f, { 30, 41, 59 }, { 100, 116, 139 }, { 226, 232, 240 },
+            [this](CCObject* s) { this->onRefreshChallengeClicked(s); }
+        );
+        dailyMenu->addChild(playDailyBtn);
+        dailyMenu->addChild(refreshBtn);
+        dailyMenu->setLayout(RowLayout::create()->setGap(12.f)->setAutoScale(false));
+        dailyMenu->updateLayout();
+        m_challengesTab->addChild(dailyMenu);
+        m_challengesMenus.push_back(dailyMenu);
+
+        // ================= ACCOUNT & SYNC TAB =================
+        m_accountTab = CCNode::create();
+        m_accountTab->setContentSize(m_mainLayer->getContentSize());
+        m_accountTab->setPosition({ 0.f, 0.f });
+        m_mainLayer->addChild(m_accountTab);
+
+        auto* accCard = createGlassBox(400.f, 214.f, { 16, 22, 37 }, { 59, 130, 246 }, 240, 95);
+        accCard->setPosition({ 215.f, 120.f });
+        m_accountTab->addChild(accCard);
+
+        m_accStatusLbl = CCLabelBMFont::create("Status: Checking...", "bigFont.fnt");
+        m_accStatusLbl->setScale(0.36f);
+        m_accStatusLbl->setPosition({ 215.f, 206.f });
+        m_accountTab->addChild(m_accStatusLbl);
+
+        m_urlLbl = CCLabelBMFont::create("Server: https://vectorgd.vercel.app", "chatFont.fnt");
+        m_urlLbl->setScale(0.60f);
+        m_urlLbl->setColor({ 148, 163, 184 });
+        m_urlLbl->setPosition({ 215.f, 186.f });
+        m_accountTab->addChild(m_urlLbl);
+
+        m_codeInput = TextInput::create(220.f, "Pair Code", "bigFont.fnt");
         m_codeInput->setFilter("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-");
         m_codeInput->setMaxCharCount(16);
-        m_codeInput->setLabel("Enter 8-char code from Settings");
-        m_mainLayer->addChildAtPosition(m_codeInput, Anchor::Center, ccp(-42, 46));
+        m_codeInput->setLabel("8-char code from Settings");
+        m_codeInput->setPosition({ 162.f, 136.f });
+        m_accountTab->addChild(m_codeInput);
 
-        auto pasteMenu = CCMenu::create();
-        pasteMenu->setContentSize({ 80.f, 34.f });
-        auto pasteBtn = CCMenuItemExt::createSpriteExtra(
-            ButtonSprite::create("Paste", "goldFont.fnt", "GJ_button_04.png", 0.72f),
+        auto* pasteMenu = CCMenu::create();
+        pasteMenu->setContentSize({ 94.f, 34.f });
+        pasteMenu->setPosition({ 338.f, 136.f });
+        auto* pasteBtn = createVectorButton(
+            "Paste", 88.f, 30.f, { 30, 41, 59 }, { 96, 165, 250 }, { 248, 250, 252 },
             [this](CCObject*) {
                 std::string clip = sanitizePairCode(geode::utils::clipboard::read());
                 if (clip.empty()) {
                     Notification::create("Clipboard has no code", NotificationIcon::Warning, 2.0f)->show();
                     return;
                 }
-                if (m_codeInput) {
-                    m_codeInput->setString(clip);
-                }
+                if (m_codeInput) m_codeInput->setString(clip);
                 Notification::create(fmt::format("Pasted: {}", clip), NotificationIcon::Info, 1.8f)->show();
             }
         );
+        pasteBtn->setPosition({ 47.f, 17.f });
         pasteMenu->addChild(pasteBtn);
-        pasteMenu->setLayout(RowLayout::create());
-        pasteMenu->updateLayout();
-        m_mainLayer->addChildAtPosition(pasteMenu, Anchor::Center, ccp(112, 46));
+        m_accountTab->addChild(pasteMenu);
+        m_accountMenus.push_back(pasteMenu);
 
-        auto hint = CCLabelBMFont::create(
-            "Site -> Settings -> Generate Code -> Connect",
+        auto* accHint = CCLabelBMFont::create(
+            "vectorgd.vercel.app/settings -> Generate Code -> Connect",
             "chatFont.fnt"
         );
-        if (hint) {
-            hint->setScale(0.60f);
-            hint->setColor({ 155, 170, 195 });
-            m_mainLayer->addChildAtPosition(hint, Anchor::Center, ccp(0, 16));
-        }
+        accHint->setScale(0.56f);
+        accHint->setColor({ 148, 163, 184 });
+        accHint->setPosition({ 215.f, 96.f });
+        m_accountTab->addChild(accHint);
 
-        m_rouletteLabel = CCLabelBMFont::create("Roulette: ...", "chatFont.fnt");
-        if (m_rouletteLabel) {
-            m_rouletteLabel->setScale(0.66f);
-            m_mainLayer->addChildAtPosition(m_rouletteLabel, Anchor::Center, ccp(0, -10));
-        }
+        auto* accActions = CCMenu::create();
+        accActions->setContentSize({ 368.f, 36.f });
+        accActions->setPosition({ 215.f, 52.f });
 
-        m_dailyLabel = CCLabelBMFont::create("Daily Demon: ...", "chatFont.fnt");
-        if (m_dailyLabel) {
-            m_dailyLabel->setScale(0.66f);
-            m_mainLayer->addChildAtPosition(m_dailyLabel, Anchor::Center, ccp(0, -28));
-        }
-
-        auto challengeMenu = CCMenu::create();
-        challengeMenu->setContentSize({ 360.f, 34.f });
-
-        auto playRouletteBtn = CCMenuItemExt::createSpriteExtra(
-            ButtonSprite::create("Play Roulette", "goldFont.fnt", "GJ_button_01.png", 0.65f),
-            [this](CCObject* sender) {
-                this->onPlayRouletteClicked(sender);
-            }
+        auto* connectBtn = createVectorButton(
+            "Connect", 112.f, 30.f, { 37, 99, 235 }, { 96, 165, 250 }, { 255, 255, 255 },
+            [this](CCObject* s) { this->onConnectClicked(s); }
         );
-        auto playDailyBtn = CCMenuItemExt::createSpriteExtra(
-            ButtonSprite::create("Play Daily", "goldFont.fnt", "GJ_button_05.png", 0.65f),
-            [this](CCObject* sender) {
-                this->onPlayDailyClicked(sender);
-            }
+        auto* syncBtn = createVectorButton(
+            "Sync Save", 118.f, 30.f, { 5, 150, 105 }, { 52, 211, 153 }, { 255, 255, 255 },
+            [this](CCObject* s) { this->onSyncLegacyClicked(s); }
         );
-        auto refreshBtn = CCMenuItemExt::createSpriteExtra(
-            ButtonSprite::create("Refresh", "goldFont.fnt", "GJ_button_04.png", 0.65f),
-            [this](CCObject* sender) {
-                this->onRefreshChallengeClicked(sender);
-            }
+        auto* unlinkBtn = createVectorButton(
+            "Unlink", 96.f, 30.f, { 127, 29, 29 }, { 248, 113, 113 }, { 254, 226, 226 },
+            [this](CCObject* s) { this->onUnlinkClicked(s); }
         );
 
-        challengeMenu->addChild(playRouletteBtn);
-        challengeMenu->addChild(playDailyBtn);
-        challengeMenu->addChild(refreshBtn);
-        challengeMenu->setLayout(RowLayout::create()->setGap(8.f)->setAutoScale(true));
-        challengeMenu->updateLayout();
-        m_mainLayer->addChildAtPosition(challengeMenu, Anchor::Center, ccp(0, -58));
+        accActions->addChild(connectBtn);
+        accActions->addChild(syncBtn);
+        accActions->addChild(unlinkBtn);
+        accActions->setLayout(RowLayout::create()->setGap(10.f)->setAutoScale(false));
+        accActions->updateLayout();
+        m_accountTab->addChild(accActions);
+        m_accountMenus.push_back(accActions);
 
-        auto menu = CCMenu::create();
-        menu->setContentSize({ 360.f, 42.f });
-
-        auto connectBtn = CCMenuItemExt::createSpriteExtra(
-            ButtonSprite::create("Connect", "goldFont.fnt", "GJ_button_01.png", 0.80f),
-            [this](CCObject* sender) {
-                this->onConnectClicked(sender);
-            }
-        );
-
-        auto syncBtn = CCMenuItemExt::createSpriteExtra(
-            ButtonSprite::create("Sync Save", "goldFont.fnt", "GJ_button_02.png", 0.80f),
-            [this](CCObject* sender) {
-                this->onSyncLegacyClicked(sender);
-            }
-        );
-
-        auto unlinkBtn = CCMenuItemExt::createSpriteExtra(
-            ButtonSprite::create("Unlink", "goldFont.fnt", "GJ_button_06.png", 0.80f),
-            [this](CCObject* sender) {
-                this->onUnlinkClicked(sender);
-            }
-        );
-
-        menu->addChild(connectBtn);
-        menu->addChild(syncBtn);
-        menu->addChild(unlinkBtn);
-        menu->setLayout(RowLayout::create()->setGap(10.f)->setAutoScale(true));
-        menu->updateLayout();
-
-        m_mainLayer->addChildAtPosition(menu, Anchor::Bottom, ccp(0, 28));
-
+        // Open Challenges tab if already linked, Account tab if unlinked
+        bool hasTok = !getAuthToken().empty();
+        this->switchTab(hasTok);
         this->refreshStatus();
 
-        if (!getAuthToken().empty()) {
+        if (hasTok) {
             WeakRef<VectorPopup> self(this);
             fetchActiveChallenge([self](bool, std::string) {
                 if (auto popup = self.lock()) {
