@@ -6,7 +6,7 @@
   },
   "id": "vectorgd.tracker",
   "name": "VectorGD Tracker",
-  "version": "v1.2.0",
+  "version": "v1.2.1",
   "developer": "VectorGD",
   "description": "VECTOR.GD dark-glass HUD, live demon telemetry, in-game Demon Roulette (play, skip, new run) & Daily Demon",
   "dependencies": {

@@ -229,7 +229,7 @@ namespace {
 
         web::WebRequest req;
         req.header("Authorization", fmt::format("Bearer {}", token));
-        req.userAgent("VectorGD-Geode/1.2.0");
+        req.userAgent("VectorGD-Geode/1.2.1");
         req.timeout(std::chrono::seconds(15));
 
         std::string endpoint = fmt::format("{}/api/geode/roulette", getServerUrl());
@@ -308,7 +308,7 @@ namespace {
         web::WebRequest req;
         req.header("Content-Type", "application/json");
         req.header("Authorization", fmt::format("Bearer {}", token));
-        req.userAgent("VectorGD-Geode/1.2.0");
+        req.userAgent("VectorGD-Geode/1.2.1");
         req.timeout(std::chrono::seconds(20));
         req.bodyJSON(payload);
 
@@ -394,7 +394,7 @@ namespace {
         web::WebRequest req;
         req.header("Content-Type", "application/json");
         req.header("Authorization", fmt::format("Bearer {}", token));
-        req.userAgent("VectorGD-Geode/1.2.0");
+        req.userAgent("VectorGD-Geode/1.2.1");
         req.timeout(std::chrono::seconds(15));
         req.bodyJSON(payload);
 
@@ -486,7 +486,7 @@ namespace {
         web::WebRequest req;
         req.header("Content-Type", "application/json");
         req.header("Authorization", fmt::format("Bearer {}", token));
-        req.userAgent("VectorGD-Geode/1.2.0");
+        req.userAgent("VectorGD-Geode/1.2.1");
         req.timeout(std::chrono::seconds(20));
         req.bodyJSON(payload);
 
@@ -771,7 +771,7 @@ protected:
 
         web::WebRequest req;
         req.header("Content-Type", "application/json");
-        req.userAgent("VectorGD-Geode/1.2.0");
+        req.userAgent("VectorGD-Geode/1.2.1");
         req.timeout(std::chrono::seconds(15));
         req.bodyJSON(body);
 
@@ -1109,7 +1109,7 @@ protected:
         titleLbl->setColor({ 248, 250, 252 });
         m_mainLayer->addChildAtPosition(titleLbl, Anchor::Top, ccp(-96, -22));
 
-        auto* verLbl = CCLabelBMFont::create("v1.2", "bigFont.fnt");
+        auto* verLbl = CCLabelBMFont::create("v1.2.1", "bigFont.fnt");
         verLbl->setScale(0.32f);
         verLbl->setColor({ 56, 189, 248 });
         m_mainLayer->addChildAtPosition(verLbl, Anchor::Top, ccp(-20, -22));
@@ -1130,6 +1130,8 @@ protected:
         m_mainLayer->addChildAtPosition(m_tabAccountActiveBg, Anchor::Top, ccp(99, -58));
 
         auto* tabMenu = CCMenu::create();
+        tabMenu->ignoreAnchorPointForPosition(false);
+        tabMenu->setAnchorPoint({ 0.5f, 0.5f });
         tabMenu->setContentSize({ 398.f, 28.f });
         auto* tabChalBtn = createVectorButton(
             "Challenges", 194.f, 22.f, { 0, 0, 0 }, { 0, 0, 0 }, { 248, 250, 252 },
@@ -1141,10 +1143,10 @@ protected:
             [this](CCObject*) { this->switchTab(false); },
             0, 0
         );
-        tabChalBtn->setPosition({ 100.f, 14.f });
-        tabAccBtn->setPosition({ 298.f, 14.f });
         tabMenu->addChild(tabChalBtn);
         tabMenu->addChild(tabAccBtn);
+        tabMenu->setLayout(RowLayout::create()->setGap(4.f)->setAutoScale(false));
+        tabMenu->updateLayout();
         m_mainLayer->addChildAtPosition(tabMenu, Anchor::Top, ccp(0, -58));
 
         // ================= CHALLENGES TAB =================
@@ -1311,6 +1313,8 @@ protected:
         m_accountTab->addChild(m_codeInput);
 
         auto* pasteMenu = CCMenu::create();
+        pasteMenu->ignoreAnchorPointForPosition(false);
+        pasteMenu->setAnchorPoint({ 0.5f, 0.5f });
         pasteMenu->setContentSize({ 94.f, 34.f });
         pasteMenu->setPosition({ 338.f, 136.f });
         auto* pasteBtn = createVectorButton(
@@ -1325,8 +1329,9 @@ protected:
                 Notification::create(fmt::format("Pasted: {}", clip), NotificationIcon::Info, 1.8f)->show();
             }
         );
-        pasteBtn->setPosition({ 47.f, 17.f });
         pasteMenu->addChild(pasteBtn);
+        pasteMenu->setLayout(RowLayout::create()->setAutoScale(false));
+        pasteMenu->updateLayout();
         m_accountTab->addChild(pasteMenu);
         m_accountMenus.push_back(pasteMenu);
 
