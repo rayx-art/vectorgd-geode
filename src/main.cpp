@@ -424,10 +424,12 @@ protected:
         m_statusLabel->setScale(0.4f);
         m_mainLayer->addChildAtPosition(m_statusLabel, Anchor::Top, ccp(0, -48));
 
-        m_urlLabel = CCLabelBMFont::create("", "chatFont.tga");
-        m_urlLabel->setScale(0.65f);
-        m_urlLabel->setColor({ 180, 195, 220 });
-        m_mainLayer->addChildAtPosition(m_urlLabel, Anchor::Top, ccp(0, -68));
+        m_urlLabel = CCLabelBMFont::create("Server: ...", "chatFont.fnt");
+        if (m_urlLabel) {
+            m_urlLabel->setScale(0.65f);
+            m_urlLabel->setColor({ 180, 195, 220 });
+            m_mainLayer->addChildAtPosition(m_urlLabel, Anchor::Top, ccp(0, -68));
+        }
 
         m_codeInput = TextInput::create(220.f, "Pair Code", "bigFont.fnt");
         m_codeInput->setCommonFilter(CommonFilter::ID);
@@ -437,11 +439,13 @@ protected:
 
         auto hint = CCLabelBMFont::create(
             "Site -> Settings -> Generate Code -> Connect",
-            "chatFont.tga"
+            "chatFont.fnt"
         );
-        hint->setScale(0.62f);
-        hint->setColor({ 155, 170, 195 });
-        m_mainLayer->addChildAtPosition(hint, Anchor::Center, ccp(0, -28));
+        if (hint) {
+            hint->setScale(0.62f);
+            hint->setColor({ 155, 170, 195 });
+            m_mainLayer->addChildAtPosition(hint, Anchor::Center, ccp(0, -28));
+        }
 
         auto menu = CCMenu::create();
         menu->setContentSize({ 340.f, 44.f });
@@ -503,7 +507,9 @@ class $modify(VectorMenuLayer, MenuLayer) {
         );
 
         auto btn = CCMenuItemExt::createSpriteExtra(spr, [](CCObject*) {
-            VectorPopup::create()->show();
+            if (auto* popup = VectorPopup::create()) {
+                popup->show();
+            }
         });
         btn->setID("vectorgd-btn");
 
