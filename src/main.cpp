@@ -328,7 +328,7 @@ namespace {
 
         web::WebRequest req;
         req.header("Authorization", fmt::format("Bearer {}", token));
-        req.userAgent("VectorGD-Geode/1.5.0");
+        req.userAgent("VectorGD-Geode/1.5.1");
         req.timeout(std::chrono::seconds(15));
 
         std::string endpoint = fmt::format("{}/api/geode/roulette", getServerUrl());
@@ -422,7 +422,7 @@ namespace {
         web::WebRequest req;
         req.header("Content-Type", "application/json");
         req.header("Authorization", fmt::format("Bearer {}", token));
-        req.userAgent("VectorGD-Geode/1.5.0");
+        req.userAgent("VectorGD-Geode/1.5.1");
         req.timeout(std::chrono::seconds(15));
         req.bodyJSON(payload);
 
@@ -482,7 +482,7 @@ namespace {
         web::WebRequest req;
         req.header("Content-Type", "application/json");
         req.header("Authorization", fmt::format("Bearer {}", token));
-        req.userAgent("VectorGD-Geode/1.5.0");
+        req.userAgent("VectorGD-Geode/1.5.1");
         req.timeout(std::chrono::seconds(20));
         req.bodyJSON(payload);
 
@@ -568,7 +568,7 @@ namespace {
         web::WebRequest req;
         req.header("Content-Type", "application/json");
         req.header("Authorization", fmt::format("Bearer {}", token));
-        req.userAgent("VectorGD-Geode/1.5.0");
+        req.userAgent("VectorGD-Geode/1.5.1");
         req.timeout(std::chrono::seconds(15));
         req.bodyJSON(payload);
 
@@ -660,7 +660,7 @@ namespace {
         web::WebRequest req;
         req.header("Content-Type", "application/json");
         req.header("Authorization", fmt::format("Bearer {}", token));
-        req.userAgent("VectorGD-Geode/1.5.0");
+        req.userAgent("VectorGD-Geode/1.5.1");
         req.timeout(std::chrono::seconds(20));
         req.bodyJSON(payload);
 
@@ -814,6 +814,15 @@ protected:
         }
     }
 
+    static void fitLabelWidth(CCLabelBMFont* lbl, float baseScale, float maxW) {
+        if (!lbl) return;
+        lbl->setScale(baseScale);
+        float curW = lbl->getScaledContentSize().width;
+        if (curW > maxW && curW > 0.f) {
+            lbl->setScale(baseScale * (maxW / curW));
+        }
+    }
+
     void refreshChallengeLabels() {
         int presetIdx = std::clamp(
             g_challenge.selectedPresetIdx,
@@ -825,15 +834,25 @@ protected:
         }
 
         if (getAuthToken().empty()) {
-            if (m_rouletteMetaLbl) m_rouletteMetaLbl->setString("Not connected");
+            if (m_rouletteMetaLbl) {
+                m_rouletteMetaLbl->setString("Not connected");
+                fitLabelWidth(m_rouletteMetaLbl, 0.24f, 112.f);
+            }
             if (m_rouletteNameLbl) {
                 m_rouletteNameLbl->setString("Link account first");
-                m_rouletteNameLbl->setColor({ 148, 163, 184 });
+                m_rouletteNameLbl->setColor({ 186, 200, 220 });
+                fitLabelWidth(m_rouletteNameLbl, 0.44f, 285.f);
             }
             if (m_rouletteTargetLbl) m_rouletteTargetLbl->setString("--%");
-            if (m_rouletteSubLbl) m_rouletteSubLbl->setString("Open Account tab -> paste 8-char code");
+            if (m_rouletteSubLbl) {
+                m_rouletteSubLbl->setString("Account tab -> paste 8-char code");
+                fitLabelWidth(m_rouletteSubLbl, 0.25f, 285.f);
+            }
             if (m_dailyStreakLbl) m_dailyStreakLbl->setString("Streak: 0d");
-            if (m_dailyNameLbl) m_dailyNameLbl->setString("Daily Demon locked");
+            if (m_dailyNameLbl) {
+                m_dailyNameLbl->setString("Daily Demon locked");
+                fitLabelWidth(m_dailyNameLbl, 0.40f, 285.f);
+            }
             if (m_dailyStatusLbl) {
                 m_dailyStatusLbl->setString("OFFLINE");
                 m_dailyStatusLbl->setColor({ 148, 163, 184 });
@@ -842,14 +861,24 @@ protected:
         }
 
         if (!g_challenge.loaded) {
-            if (m_rouletteMetaLbl) m_rouletteMetaLbl->setString("Syncing...");
+            if (m_rouletteMetaLbl) {
+                m_rouletteMetaLbl->setString("Syncing...");
+                fitLabelWidth(m_rouletteMetaLbl, 0.24f, 112.f);
+            }
             if (m_rouletteNameLbl) {
                 m_rouletteNameLbl->setString("Loading Roulette...");
-                m_rouletteNameLbl->setColor({ 203, 213, 225 });
+                m_rouletteNameLbl->setColor({ 226, 232, 240 });
+                fitLabelWidth(m_rouletteNameLbl, 0.44f, 285.f);
             }
             if (m_rouletteTargetLbl) m_rouletteTargetLbl->setString("...");
-            if (m_rouletteSubLbl) m_rouletteSubLbl->setString("Fetching from vectorgd.vercel.app");
-            if (m_dailyNameLbl) m_dailyNameLbl->setString("Loading Daily Demon...");
+            if (m_rouletteSubLbl) {
+                m_rouletteSubLbl->setString("Fetching vectorgd.vercel.app");
+                fitLabelWidth(m_rouletteSubLbl, 0.25f, 285.f);
+            }
+            if (m_dailyNameLbl) {
+                m_dailyNameLbl->setString("Loading Daily Demon...");
+                fitLabelWidth(m_dailyNameLbl, 0.40f, 285.f);
+            }
             return;
         }
 
@@ -857,29 +886,34 @@ protected:
             m_rouletteMetaLbl->setString(
                 fmt::format("Done: {}  |  Skips: {}", g_challenge.roulettePassed, g_challenge.rouletteSkips).c_str()
             );
+            fitLabelWidth(m_rouletteMetaLbl, 0.24f, 112.f);
         }
 
         if (g_challenge.hasRoulette && g_challenge.rouletteLevelId > 0) {
             if (m_rouletteNameLbl) {
-                m_rouletteNameLbl->setString(truncateDisplay(g_challenge.rouletteLevelName, 22).c_str());
-                m_rouletteNameLbl->setColor({ 248, 250, 252 });
+                m_rouletteNameLbl->setString(truncateDisplay(g_challenge.rouletteLevelName, 26).c_str());
+                m_rouletteNameLbl->setColor({ 255, 255, 255 });
+                fitLabelWidth(m_rouletteNameLbl, 0.45f, 285.f);
             }
             if (m_rouletteTargetLbl) {
                 m_rouletteTargetLbl->setString(fmt::format("{}%+", g_challenge.rouletteTargetPct).c_str());
-                m_rouletteTargetLbl->setColor({ 56, 189, 248 });
+                m_rouletteTargetLbl->setColor({ 103, 232, 249 });
             }
             if (m_rouletteSubLbl) {
                 std::string diff = g_challenge.rouletteDifficulty.empty() ? "Demon" : g_challenge.rouletteDifficulty;
                 m_rouletteSubLbl->setString(fmt::format("{}  |  ID {}", diff, g_challenge.rouletteLevelId).c_str());
+                fitLabelWidth(m_rouletteSubLbl, 0.26f, 285.f);
             }
         } else {
             if (m_rouletteNameLbl) {
                 m_rouletteNameLbl->setString("No active run");
-                m_rouletteNameLbl->setColor({ 148, 163, 184 });
+                m_rouletteNameLbl->setColor({ 186, 200, 220 });
+                fitLabelWidth(m_rouletteNameLbl, 0.44f, 285.f);
             }
             if (m_rouletteTargetLbl) m_rouletteTargetLbl->setString("NEW");
             if (m_rouletteSubLbl) {
-                m_rouletteSubLbl->setString("Pick Tier and click New Run to start");
+                m_rouletteSubLbl->setString("Pick Tier and click New Run");
+                fitLabelWidth(m_rouletteSubLbl, 0.25f, 285.f);
             }
         }
 
@@ -889,8 +923,9 @@ protected:
 
         if (g_challenge.dailyLevelId > 0) {
             if (m_dailyNameLbl) {
-                m_dailyNameLbl->setString(truncateDisplay(g_challenge.dailyLevelName, 24).c_str());
-                m_dailyNameLbl->setColor({ 248, 250, 252 });
+                m_dailyNameLbl->setString(truncateDisplay(g_challenge.dailyLevelName, 26).c_str());
+                m_dailyNameLbl->setColor({ 255, 255, 255 });
+                fitLabelWidth(m_dailyNameLbl, 0.40f, 285.f);
             }
             if (m_dailyStatusLbl) {
                 m_dailyStatusLbl->setString(g_challenge.dailyCompleted ? "DONE" : "OPEN");
@@ -899,7 +934,10 @@ protected:
                 );
             }
         } else {
-            if (m_dailyNameLbl) m_dailyNameLbl->setString("Daily Demon unavailable");
+            if (m_dailyNameLbl) {
+                m_dailyNameLbl->setString("Daily Demon unavailable");
+                fitLabelWidth(m_dailyNameLbl, 0.40f, 285.f);
+            }
             if (m_dailyStatusLbl) {
                 m_dailyStatusLbl->setString("--");
                 m_dailyStatusLbl->setColor({ 148, 163, 184 });
@@ -958,7 +996,7 @@ protected:
 
         web::WebRequest req;
         req.header("Content-Type", "application/json");
-        req.userAgent("VectorGD-Geode/1.5.0");
+        req.userAgent("VectorGD-Geode/1.5.1");
         req.timeout(std::chrono::seconds(15));
         req.bodyJSON(body);
 
@@ -1414,24 +1452,24 @@ protected:
         metaPillBg->setPosition({ 351.f, 216.f });
         m_challengesTab->addChild(metaPillBg);
 
-        m_rouletteMetaLbl = CCLabelBMFont::create("Done: 0  |  Skips: 0", "chatFont.fnt");
-        m_rouletteMetaLbl->setScale(0.54f);
-        m_rouletteMetaLbl->setColor({ 203, 213, 225 });
+        m_rouletteMetaLbl = CCLabelBMFont::create("Done: 0  |  Skips: 0", "bigFont.fnt");
+        m_rouletteMetaLbl->setScale(0.24f);
+        m_rouletteMetaLbl->setColor({ 226, 232, 240 });
         m_rouletteMetaLbl->setPosition({ 62.f, 8.5f });
         metaPillBg->addChild(m_rouletteMetaLbl);
 
         m_rouletteNameLbl = CCLabelBMFont::create("Loading...", "bigFont.fnt");
-        m_rouletteNameLbl->setScale(0.42f);
-        m_rouletteNameLbl->setColor({ 248, 250, 252 });
+        m_rouletteNameLbl->setScale(0.45f);
+        m_rouletteNameLbl->setColor({ 255, 255, 255 });
         m_rouletteNameLbl->setAnchorPoint({ 0.f, 0.5f });
         m_rouletteNameLbl->setPosition({ 29.f, 190.f });
         m_challengesTab->addChild(m_rouletteNameLbl);
 
-        m_rouletteSubLbl = CCLabelBMFont::create("Click New Run or Play", "chatFont.fnt");
-        m_rouletteSubLbl->setScale(0.56f);
-        m_rouletteSubLbl->setColor({ 148, 163, 184 });
+        m_rouletteSubLbl = CCLabelBMFont::create("Click New Run or Play", "bigFont.fnt");
+        m_rouletteSubLbl->setScale(0.26f);
+        m_rouletteSubLbl->setColor({ 186, 230, 253 });
         m_rouletteSubLbl->setAnchorPoint({ 0.f, 0.5f });
-        m_rouletteSubLbl->setPosition({ 29.f, 169.f });
+        m_rouletteSubLbl->setPosition({ 29.f, 167.f });
         m_challengesTab->addChild(m_rouletteSubLbl);
 
         auto* targetPillBg = createSpritePanel("pill_target.png"_spr, 68.f, 28.f, { 12, 38, 58 }, { 56, 189, 248 });
@@ -1813,7 +1851,7 @@ class $modify(VectorLevelInfoLayer, LevelInfoLayer) {
         if (!token.empty()) {
             req.header("Authorization", fmt::format("Bearer {}", token));
         }
-        req.userAgent("VectorGD-Geode/1.5.0");
+        req.userAgent("VectorGD-Geode/1.5.1");
         req.timeout(std::chrono::seconds(12));
 
         WeakRef<CCLabelBMFont> ptsRef(ptsLbl);
