@@ -6,9 +6,9 @@
   },
   "id": "vectorgd.tracker",
   "name": "VectorGD Tracker",
-  "version": "v1.3.0",
+  "version": "v1.4.0",
   "developer": "VectorGD",
-  "description": "VECTOR.GD dark-glass HUD, live demon & Challenge List tracker, in-game Demon Roulette, Daily Demon & Level PTS badge",
+  "description": "VECTOR.GD 2x Hi-DPI dark-glass HUD, live demon & Challenge List tracker, in-game Demon Roulette, Daily Demon & Level PTS badge",
   "dependencies": {
     "geode.node-ids": ">=v1.22.0"
   },

@@ -174,33 +174,63 @@ namespace {
         }
     }
 
-    CCNode* createGlassBox(
+    CCNode* createSleekPanel(
         float w,
         float h,
         ccColor3B fillColor,
         ccColor3B borderColor,
-        GLubyte fillAlpha = 235,
-        GLubyte borderAlpha = 110
+        GLubyte fillAlpha = 240,
+        GLubyte borderAlpha = 130,
+        bool withGlow = false
     ) {
         auto* root = CCNode::create();
         root->setContentSize({ w, h });
         root->setAnchorPoint({ 0.5f, 0.5f });
 
+        // Render square02b_001.png at 2x logical resolution scaled to 0.5x for silky anti-aliased corners
+        if (withGlow) {
+            if (auto* glow = CCScale9Sprite::create("square02b_001.png")) {
+                glow->setContentSize({ (w + 6.f) * 2.f, (h + 6.f) * 2.f });
+                glow->setScale(0.5f);
+                glow->setColor(borderColor);
+                glow->setOpacity(42);
+                glow->setPosition({ w / 2.f, h / 2.f });
+                root->addChild(glow);
+            }
+        }
         if (auto* border = CCScale9Sprite::create("square02b_001.png")) {
-            border->setContentSize({ w + 2.f, h + 2.f });
+            border->setContentSize({ (w + 2.f) * 2.f, (h + 2.f) * 2.f });
+            border->setScale(0.5f);
             border->setColor(borderColor);
             border->setOpacity(borderAlpha);
             border->setPosition({ w / 2.f, h / 2.f });
             root->addChild(border);
         }
         if (auto* fill = CCScale9Sprite::create("square02b_001.png")) {
-            fill->setContentSize({ w, h });
+            fill->setContentSize({ w * 2.f, h * 2.f });
+            fill->setScale(0.5f);
             fill->setColor(fillColor);
             fill->setOpacity(fillAlpha);
             fill->setPosition({ w / 2.f, h / 2.f });
             root->addChild(fill);
         }
         return root;
+    }
+
+    CCLayerGradient* createGradientStrip(
+        float w,
+        float h,
+        ccColor4B fromColor,
+        ccColor4B toColor,
+        CCPoint dir = { 1.f, 0.f }
+    ) {
+        auto* strip = CCLayerGradient::create(fromColor, toColor, dir);
+        if (strip) {
+            strip->ignoreAnchorPointForPosition(false);
+            strip->setAnchorPoint({ 0.5f, 0.5f });
+            strip->setContentSize({ w, h });
+        }
+        return strip;
     }
 
     CCMenuItemSpriteExtra* createVectorButton(
@@ -211,18 +241,20 @@ namespace {
         ccColor3B borderColor,
         ccColor3B textColor,
         std::function<void(CCObject*)> cb,
-        GLubyte fillAlpha = 240,
-        GLubyte borderAlpha = 185
+        GLubyte fillAlpha = 242,
+        GLubyte borderAlpha = 195
     ) {
-        auto* container = createGlassBox(w, h, fillColor, borderColor, fillAlpha, borderAlpha);
+        auto* container = createSleekPanel(w, h, fillColor, borderColor, fillAlpha, borderAlpha, false);
+        container->setAnchorPoint({ 0.f, 0.f });
         if (auto* lbl = CCLabelBMFont::create(text.c_str(), "bigFont.fnt")) {
-            lbl->setScale(0.36f);
+            lbl->setScale(0.35f);
             float maxW = std::max(20.f, w - 12.f);
             float curW = lbl->getScaledContentSize().width;
             if (curW > maxW && curW > 0.f) {
                 lbl->setScale(lbl->getScale() * (maxW / curW));
             }
             lbl->setColor(textColor);
+            lbl->setAnchorPoint({ 0.5f, 0.5f });
             lbl->setPosition({ w / 2.f, h / 2.f + 0.5f });
             container->addChild(lbl);
         }
@@ -242,7 +274,7 @@ namespace {
 
         web::WebRequest req;
         req.header("Authorization", fmt::format("Bearer {}", token));
-        req.userAgent("VectorGD-Geode/1.3.0");
+        req.userAgent("VectorGD-Geode/1.4.0");
         req.timeout(std::chrono::seconds(15));
 
         std::string endpoint = fmt::format("{}/api/geode/roulette", getServerUrl());
@@ -336,7 +368,7 @@ namespace {
         web::WebRequest req;
         req.header("Content-Type", "application/json");
         req.header("Authorization", fmt::format("Bearer {}", token));
-        req.userAgent("VectorGD-Geode/1.3.0");
+        req.userAgent("VectorGD-Geode/1.4.0");
         req.timeout(std::chrono::seconds(15));
         req.bodyJSON(payload);
 
@@ -396,7 +428,7 @@ namespace {
         web::WebRequest req;
         req.header("Content-Type", "application/json");
         req.header("Authorization", fmt::format("Bearer {}", token));
-        req.userAgent("VectorGD-Geode/1.2.1");
+        req.userAgent("VectorGD-Geode/1.4.0");
         req.timeout(std::chrono::seconds(20));
         req.bodyJSON(payload);
 
@@ -482,7 +514,7 @@ namespace {
         web::WebRequest req;
         req.header("Content-Type", "application/json");
         req.header("Authorization", fmt::format("Bearer {}", token));
-        req.userAgent("VectorGD-Geode/1.2.1");
+        req.userAgent("VectorGD-Geode/1.4.0");
         req.timeout(std::chrono::seconds(15));
         req.bodyJSON(payload);
 
@@ -574,7 +606,7 @@ namespace {
         web::WebRequest req;
         req.header("Content-Type", "application/json");
         req.header("Authorization", fmt::format("Bearer {}", token));
-        req.userAgent("VectorGD-Geode/1.2.1");
+        req.userAgent("VectorGD-Geode/1.4.0");
         req.timeout(std::chrono::seconds(20));
         req.bodyJSON(payload);
 
@@ -673,11 +705,14 @@ namespace {
 class VectorPopup : public geode::Popup {
 protected:
     CCLabelBMFont* m_statusPill = nullptr;
+    CCNode* m_statusDot = nullptr;
 
     // Tab switching
     bool m_showChallenges = true;
     CCNode* m_tabChallengesActiveBg = nullptr;
     CCNode* m_tabAccountActiveBg = nullptr;
+    CCLabelBMFont* m_tabChallengesLbl = nullptr;
+    CCLabelBMFont* m_tabAccountLbl = nullptr;
     CCNode* m_challengesTab = nullptr;
     CCNode* m_accountTab = nullptr;
     std::vector<CCMenu*> m_challengesMenus;
@@ -718,6 +753,12 @@ protected:
         }
         if (m_tabChallengesActiveBg) m_tabChallengesActiveBg->setVisible(showChallenges);
         if (m_tabAccountActiveBg) m_tabAccountActiveBg->setVisible(!showChallenges);
+        if (m_tabChallengesLbl) {
+            m_tabChallengesLbl->setColor(showChallenges ? ccColor3B{ 255, 255, 255 } : ccColor3B{ 148, 163, 184 });
+        }
+        if (m_tabAccountLbl) {
+            m_tabAccountLbl->setColor(!showChallenges ? ccColor3B{ 255, 255, 255 } : ccColor3B{ 148, 163, 184 });
+        }
     }
 
     void refreshChallengeLabels() {
@@ -820,10 +861,15 @@ protected:
 
         if (m_statusPill) {
             std::string pill = connected
-                ? (user.empty() ? "Connected" : user)
+                ? truncateDisplay(user.empty() ? "Connected" : user, 14)
                 : "Offline";
             m_statusPill->setString(pill.c_str());
-            m_statusPill->setColor(connected ? ccColor3B{ 52, 211, 153 } : ccColor3B{ 248, 113, 113 });
+            m_statusPill->setColor(connected ? ccColor3B{ 110, 231, 183 } : ccColor3B{ 252, 165, 165 });
+        }
+        if (m_statusDot) {
+            if (auto* dotSpr = typeinfo_cast<CCScale9Sprite*>(m_statusDot)) {
+                dotSpr->setColor(connected ? ccColor3B{ 52, 211, 153 } : ccColor3B{ 248, 113, 113 });
+            }
         }
         if (m_accStatusLbl) {
             std::string txt = connected
@@ -859,7 +905,7 @@ protected:
 
         web::WebRequest req;
         req.header("Content-Type", "application/json");
-        req.userAgent("VectorGD-Geode/1.2.1");
+        req.userAgent("VectorGD-Geode/1.4.0");
         req.timeout(std::chrono::seconds(15));
         req.bodyJSON(body);
 
@@ -1177,65 +1223,121 @@ protected:
     }
 
     bool init() {
-        if (!Popup::init(430.f, 305.f)) return false;
+        if (!Popup::init(440.f, 316.f)) return false;
 
-        // Replace default brown GD popup background with sleek VECTOR.GD dark-glass theme
+        if (m_closeBtn) {
+            m_closeBtn->setScale(0.78f);
+        }
+
+        // Replace default GD wood/brown popup background with 2x Hi-DPI VECTOR.GD dark-glass theme
         if (m_bgSprite) {
             m_bgSprite->setVisible(false);
         }
-        auto* windowGlass = createGlassBox(430.f, 305.f, { 10, 14, 24 }, { 59, 130, 246 }, 248, 125);
+        auto* windowGlass = createSleekPanel(440.f, 316.f, { 9, 13, 24 }, { 56, 189, 248 }, 248, 135, true);
         windowGlass->setZOrder(-2);
         m_mainLayer->addChildAtPosition(windowGlass, Anchor::Center);
 
-        // Header bar
-        auto* headerBar = createGlassBox(426.f, 40.f, { 18, 25, 44 }, { 59, 130, 246 }, 245, 70);
+        if (auto* topAccent = createGradientStrip(436.f, 2.5f, { 34, 211, 238, 255 }, { 168, 85, 247, 255 })) {
+            m_mainLayer->addChildAtPosition(topAccent, Anchor::Top, ccp(0, -2.f));
+        }
+
+        // Sleek Branded Header Bar
+        auto* headerBar = createSleekPanel(436.f, 42.f, { 15, 22, 40 }, { 59, 130, 246 }, 245, 75, false);
         headerBar->setZOrder(-1);
-        m_mainLayer->addChildAtPosition(headerBar, Anchor::Top, ccp(0, -22));
+        m_mainLayer->addChildAtPosition(headerBar, Anchor::Top, ccp(0, -24.f));
 
-        auto* titleLbl = CCLabelBMFont::create("VECTOR.GD", "bigFont.fnt");
-        titleLbl->setScale(0.46f);
-        titleLbl->setColor({ 248, 250, 252 });
-        m_mainLayer->addChildAtPosition(titleLbl, Anchor::Top, ccp(-96, -22));
+        if (auto* starIcon = CCSprite::createWithSpriteFrameName("GJ_starsIcon_001.png")) {
+            starIcon->setScale(0.56f);
+            starIcon->setColor({ 56, 189, 248 });
+            m_mainLayer->addChildAtPosition(starIcon, Anchor::TopLeft, ccp(46.f, -24.f));
+        }
 
-        auto* verLbl = CCLabelBMFont::create("v1.3", "bigFont.fnt");
-        verLbl->setScale(0.32f);
-        verLbl->setColor({ 56, 189, 248 });
-        m_mainLayer->addChildAtPosition(verLbl, Anchor::Top, ccp(-20, -22));
+        auto* titleVec = CCLabelBMFont::create("VECTOR", "bigFont.fnt");
+        titleVec->setScale(0.46f);
+        titleVec->setAnchorPoint({ 0.f, 0.5f });
+        titleVec->setColor({ 248, 250, 252 });
+        m_mainLayer->addChildAtPosition(titleVec, Anchor::TopLeft, ccp(60.f, -24.f));
+
+        auto* titleGd = CCLabelBMFont::create(".GD", "bigFont.fnt");
+        titleGd->setScale(0.46f);
+        titleGd->setAnchorPoint({ 0.f, 0.5f });
+        titleGd->setColor({ 34, 211, 238 });
+        m_mainLayer->addChildAtPosition(titleGd, Anchor::TopLeft, ccp(129.f, -24.f));
+
+        auto* verBadge = createSleekPanel(40.f, 16.f, { 14, 34, 62 }, { 56, 189, 248 }, 240, 175, false);
+        if (auto* verLbl = CCLabelBMFont::create("v1.4", "bigFont.fnt")) {
+            verLbl->setScale(0.26f);
+            verLbl->setColor({ 125, 211, 252 });
+            verLbl->setPosition({ 20.f, 8.5f });
+            verBadge->addChild(verLbl);
+        }
+        m_mainLayer->addChildAtPosition(verBadge, Anchor::TopLeft, ccp(189.f, -24.f));
+
+        // Status Pill on header right
+        auto* statusBox = createSleekPanel(116.f, 22.f, { 12, 20, 36 }, { 51, 65, 85 }, 240, 160, false);
+        m_mainLayer->addChildAtPosition(statusBox, Anchor::TopRight, ccp(-70.f, -24.f));
+
+        if (auto* dot = CCScale9Sprite::create("square02b_001.png")) {
+            dot->setContentSize({ 14.f, 14.f });
+            dot->setScale(0.5f);
+            dot->setColor({ 248, 113, 113 });
+            dot->setPosition({ 13.f, 11.f });
+            statusBox->addChild(dot);
+            m_statusDot = dot;
+        }
 
         m_statusPill = CCLabelBMFont::create("Offline", "bigFont.fnt");
-        m_statusPill->setScale(0.34f);
-        m_statusPill->setAnchorPoint({ 1.0f, 0.5f });
-        m_mainLayer->addChildAtPosition(m_statusPill, Anchor::Top, ccp(196, -22));
+        m_statusPill->setScale(0.29f);
+        m_statusPill->setAnchorPoint({ 0.f, 0.5f });
+        m_statusPill->setPosition({ 23.f, 11.5f });
+        statusBox->addChild(m_statusPill);
 
-        // Segmented Tab Switcher (Challenges | Account)
-        auto* tabTrack = createGlassBox(398.f, 28.f, { 15, 20, 34 }, { 71, 85, 105 }, 235, 95);
-        m_mainLayer->addChildAtPosition(tabTrack, Anchor::Top, ccp(0, -58));
+        // Bulletproof Segmented Tab Switcher (Challenges | Account & Sync)
+        auto* tabTrack = createSleekPanel(408.f, 30.f, { 13, 19, 34 }, { 71, 85, 105 }, 240, 115, false);
+        m_mainLayer->addChildAtPosition(tabTrack, Anchor::Top, ccp(0, -64.f));
 
-        m_tabChallengesActiveBg = createGlassBox(194.f, 22.f, { 37, 99, 235 }, { 96, 165, 250 }, 245, 190);
-        m_mainLayer->addChildAtPosition(m_tabChallengesActiveBg, Anchor::Top, ccp(-99, -58));
+        m_tabChallengesActiveBg = createSleekPanel(200.f, 24.f, { 37, 99, 235 }, { 96, 165, 250 }, 245, 210, false);
+        m_mainLayer->addChildAtPosition(m_tabChallengesActiveBg, Anchor::Top, ccp(-101.f, -64.f));
 
-        m_tabAccountActiveBg = createGlassBox(194.f, 22.f, { 37, 99, 235 }, { 96, 165, 250 }, 245, 190);
-        m_mainLayer->addChildAtPosition(m_tabAccountActiveBg, Anchor::Top, ccp(99, -58));
+        m_tabAccountActiveBg = createSleekPanel(200.f, 24.f, { 37, 99, 235 }, { 96, 165, 250 }, 245, 210, false);
+        m_mainLayer->addChildAtPosition(m_tabAccountActiveBg, Anchor::Top, ccp(101.f, -64.f));
+
+        m_tabChallengesLbl = CCLabelBMFont::create("Challenges", "bigFont.fnt");
+        m_tabChallengesLbl->setScale(0.34f);
+        m_tabChallengesLbl->setColor({ 255, 255, 255 });
+        m_mainLayer->addChildAtPosition(m_tabChallengesLbl, Anchor::Top, ccp(-101.f, -63.5f));
+
+        m_tabAccountLbl = CCLabelBMFont::create("Account & Sync", "bigFont.fnt");
+        m_tabAccountLbl->setScale(0.34f);
+        m_tabAccountLbl->setColor({ 148, 163, 184 });
+        m_mainLayer->addChildAtPosition(m_tabAccountLbl, Anchor::Top, ccp(101.f, -63.5f));
 
         auto* tabMenu = CCMenu::create();
         tabMenu->ignoreAnchorPointForPosition(false);
         tabMenu->setAnchorPoint({ 0.5f, 0.5f });
-        tabMenu->setContentSize({ 398.f, 28.f });
-        auto* tabChalBtn = createVectorButton(
-            "Challenges", 194.f, 22.f, { 0, 0, 0 }, { 0, 0, 0 }, { 248, 250, 252 },
-            [this](CCObject*) { this->switchTab(true); },
-            0, 0
+        tabMenu->setContentSize({ 408.f, 30.f });
+
+        auto* hitLeft = CCNode::create();
+        hitLeft->setContentSize({ 200.f, 26.f });
+        hitLeft->setAnchorPoint({ 0.f, 0.f });
+        auto* tabChalBtn = CCMenuItemExt::createSpriteExtra(
+            hitLeft,
+            [this](CCObject*) { this->switchTab(true); }
         );
-        auto* tabAccBtn = createVectorButton(
-            "Account & Sync", 194.f, 22.f, { 0, 0, 0 }, { 0, 0, 0 }, { 248, 250, 252 },
-            [this](CCObject*) { this->switchTab(false); },
-            0, 0
+        tabChalBtn->setPosition({ 102.f, 15.f });
+
+        auto* hitRight = CCNode::create();
+        hitRight->setContentSize({ 200.f, 26.f });
+        hitRight->setAnchorPoint({ 0.f, 0.f });
+        auto* tabAccBtn = CCMenuItemExt::createSpriteExtra(
+            hitRight,
+            [this](CCObject*) { this->switchTab(false); }
         );
+        tabAccBtn->setPosition({ 306.f, 15.f });
+
         tabMenu->addChild(tabChalBtn);
         tabMenu->addChild(tabAccBtn);
-        tabMenu->setLayout(RowLayout::create()->setGap(4.f)->setAutoScale(false));
-        tabMenu->updateLayout();
-        m_mainLayer->addChildAtPosition(tabMenu, Anchor::Top, ccp(0, -58));
+        m_mainLayer->addChildAtPosition(tabMenu, Anchor::Top, ccp(0, -64.f));
 
         // ================= CHALLENGES TAB =================
         m_challengesTab = CCNode::create();
@@ -1244,51 +1346,67 @@ protected:
         m_mainLayer->addChild(m_challengesTab);
 
         // Card 1: Demon Roulette
-        auto* rouletteCard = createGlassBox(400.f, 122.f, { 16, 22, 37 }, { 59, 130, 246 }, 240, 95);
-        rouletteCard->setPosition({ 215.f, 166.f });
+        auto* rouletteCard = createSleekPanel(408.f, 124.f, { 15, 22, 38 }, { 56, 189, 248 }, 242, 110, false);
+        rouletteCard->setPosition({ 220.f, 169.f });
         m_challengesTab->addChild(rouletteCard);
 
+        if (auto* rAccent = createGradientStrip(3.f, 114.f, { 34, 211, 238, 255 }, { 59, 130, 246, 255 }, { 0.f, -1.f })) {
+            rAccent->setPosition({ 19.f, 169.f });
+            m_challengesTab->addChild(rAccent);
+        }
+
+        auto* rBadgeBg = createSleekPanel(104.f, 17.f, { 14, 34, 62 }, { 59, 130, 246 }, 240, 150, false);
+        rBadgeBg->setPosition({ 80.f, 216.f });
+        m_challengesTab->addChild(rBadgeBg);
+
         auto* rouletteBadge = CCLabelBMFont::create("DEMON ROULETTE", "bigFont.fnt");
-        rouletteBadge->setScale(0.28f);
-        rouletteBadge->setColor({ 96, 165, 250 });
-        rouletteBadge->setAnchorPoint({ 0.f, 0.5f });
-        rouletteBadge->setPosition({ 29.f, 212.f });
-        m_challengesTab->addChild(rouletteBadge);
+        rouletteBadge->setScale(0.25f);
+        rouletteBadge->setColor({ 125, 211, 252 });
+        rouletteBadge->setPosition({ 52.f, 8.5f });
+        rBadgeBg->addChild(rouletteBadge);
+
+        auto* metaPillBg = createSleekPanel(124.f, 17.f, { 20, 28, 46 }, { 71, 85, 105 }, 235, 120, false);
+        metaPillBg->setPosition({ 351.f, 216.f });
+        m_challengesTab->addChild(metaPillBg);
 
         m_rouletteMetaLbl = CCLabelBMFont::create("Done: 0  |  Skips: 0", "chatFont.fnt");
-        m_rouletteMetaLbl->setScale(0.58f);
-        m_rouletteMetaLbl->setColor({ 148, 163, 184 });
-        m_rouletteMetaLbl->setAnchorPoint({ 1.f, 0.5f });
-        m_rouletteMetaLbl->setPosition({ 401.f, 212.f });
-        m_challengesTab->addChild(m_rouletteMetaLbl);
+        m_rouletteMetaLbl->setScale(0.54f);
+        m_rouletteMetaLbl->setColor({ 203, 213, 225 });
+        m_rouletteMetaLbl->setPosition({ 62.f, 8.5f });
+        metaPillBg->addChild(m_rouletteMetaLbl);
 
         m_rouletteNameLbl = CCLabelBMFont::create("Loading...", "bigFont.fnt");
         m_rouletteNameLbl->setScale(0.42f);
         m_rouletteNameLbl->setColor({ 248, 250, 252 });
         m_rouletteNameLbl->setAnchorPoint({ 0.f, 0.5f });
-        m_rouletteNameLbl->setPosition({ 29.f, 184.f });
+        m_rouletteNameLbl->setPosition({ 29.f, 190.f });
         m_challengesTab->addChild(m_rouletteNameLbl);
-
-        m_rouletteTargetLbl = CCLabelBMFont::create("1%+", "bigFont.fnt");
-        m_rouletteTargetLbl->setScale(0.48f);
-        m_rouletteTargetLbl->setColor({ 56, 189, 248 });
-        m_rouletteTargetLbl->setAnchorPoint({ 1.f, 0.5f });
-        m_rouletteTargetLbl->setPosition({ 401.f, 184.f });
-        m_challengesTab->addChild(m_rouletteTargetLbl);
 
         m_rouletteSubLbl = CCLabelBMFont::create("Click New Run or Play", "chatFont.fnt");
         m_rouletteSubLbl->setScale(0.56f);
         m_rouletteSubLbl->setColor({ 148, 163, 184 });
         m_rouletteSubLbl->setAnchorPoint({ 0.f, 0.5f });
-        m_rouletteSubLbl->setPosition({ 29.f, 164.f });
+        m_rouletteSubLbl->setPosition({ 29.f, 169.f });
         m_challengesTab->addChild(m_rouletteSubLbl);
 
+        auto* targetPillBg = createSleekPanel(64.f, 28.f, { 12, 38, 58 }, { 56, 189, 248 }, 245, 200, false);
+        targetPillBg->setPosition({ 381.f, 180.f });
+        m_challengesTab->addChild(targetPillBg);
+
+        m_rouletteTargetLbl = CCLabelBMFont::create("1%+", "bigFont.fnt");
+        m_rouletteTargetLbl->setScale(0.40f);
+        m_rouletteTargetLbl->setColor({ 56, 189, 248 });
+        m_rouletteTargetLbl->setPosition({ 32.f, 14.5f });
+        targetPillBg->addChild(m_rouletteTargetLbl);
+
         auto* rouletteMenu = CCMenu::create();
-        rouletteMenu->setContentSize({ 380.f, 30.f });
-        rouletteMenu->setPosition({ 215.f, 127.f });
+        rouletteMenu->ignoreAnchorPointForPosition(false);
+        rouletteMenu->setAnchorPoint({ 0.5f, 0.5f });
+        rouletteMenu->setContentSize({ 386.f, 30.f });
+        rouletteMenu->setPosition({ 220.f, 128.f });
 
         auto* playRBtn = createVectorButton(
-            "Play", 78.f, 26.f, { 37, 99, 235 }, { 96, 165, 250 }, { 255, 255, 255 },
+            "Play", 80.f, 26.f, { 37, 99, 235 }, { 96, 165, 250 }, { 255, 255, 255 },
             [this](CCObject* s) { this->onPlayRouletteClicked(s); }
         );
         auto* skipRBtn = createVectorButton(
@@ -1296,15 +1414,16 @@ protected:
             [this](CCObject* s) { this->onSkipRouletteClicked(s); }
         );
         auto* newRBtn = createVectorButton(
-            "New Run", 96.f, 26.f, { 30, 41, 59 }, { 59, 130, 246 }, { 226, 232, 240 },
+            "New Run", 96.f, 26.f, { 30, 41, 59 }, { 99, 102, 241 }, { 224, 231, 255 },
             [this](CCObject* s) { this->onNewRouletteClicked(s); }
         );
 
-        auto* presetNode = createGlassBox(102.f, 26.f, { 20, 29, 48 }, { 71, 85, 105 }, 240, 175);
+        auto* presetNode = createSleekPanel(104.f, 26.f, { 14, 30, 52 }, { 56, 189, 248 }, 242, 185, false);
+        presetNode->setAnchorPoint({ 0.f, 0.f });
         m_presetBtnLbl = CCLabelBMFont::create("Tier: Auto", "bigFont.fnt");
         m_presetBtnLbl->setScale(0.32f);
-        m_presetBtnLbl->setColor({ 56, 189, 248 });
-        m_presetBtnLbl->setPosition({ 51.f, 13.5f });
+        m_presetBtnLbl->setColor({ 125, 211, 252 });
+        m_presetBtnLbl->setPosition({ 52.f, 13.5f });
         presetNode->addChild(m_presetBtnLbl);
         auto* presetBtn = CCMenuItemExt::createSpriteExtra(
             presetNode,
@@ -1315,58 +1434,81 @@ protected:
         rouletteMenu->addChild(skipRBtn);
         rouletteMenu->addChild(newRBtn);
         rouletteMenu->addChild(presetBtn);
-        rouletteMenu->setLayout(RowLayout::create()->setGap(7.f)->setAutoScale(false));
+        rouletteMenu->setLayout(RowLayout::create()->setGap(8.f)->setAutoScale(false));
         rouletteMenu->updateLayout();
         m_challengesTab->addChild(rouletteMenu);
         m_challengesMenus.push_back(rouletteMenu);
 
         // Card 2: Daily Demon
-        auto* dailyCard = createGlassBox(400.f, 82.f, { 16, 22, 37 }, { 52, 211, 153 }, 240, 80);
-        dailyCard->setPosition({ 215.f, 54.f });
+        auto* dailyCard = createSleekPanel(408.f, 88.f, { 15, 22, 38 }, { 52, 211, 153 }, 242, 105, false);
+        dailyCard->setPosition({ 220.f, 55.f });
         m_challengesTab->addChild(dailyCard);
 
+        if (auto* dAccent = createGradientStrip(3.f, 78.f, { 16, 185, 129, 255 }, { 56, 189, 248, 255 }, { 0.f, -1.f })) {
+            dAccent->setPosition({ 19.f, 55.f });
+            m_challengesTab->addChild(dAccent);
+        }
+
+        auto* dailyBadgeBg = createSleekPanel(88.f, 16.f, { 34, 24, 14 }, { 245, 158, 11 }, 235, 155, false);
+        dailyBadgeBg->setPosition({ 72.f, 85.f });
+        m_challengesTab->addChild(dailyBadgeBg);
+
         auto* dailyBadge = CCLabelBMFont::create("DAILY DEMON", "bigFont.fnt");
-        dailyBadge->setScale(0.28f);
+        dailyBadge->setScale(0.24f);
         dailyBadge->setColor({ 251, 191, 36 });
-        dailyBadge->setAnchorPoint({ 0.f, 0.5f });
-        dailyBadge->setPosition({ 29.f, 82.f });
-        m_challengesTab->addChild(dailyBadge);
+        dailyBadge->setPosition({ 44.f, 8.f });
+        dailyBadgeBg->addChild(dailyBadge);
+
+        auto* streakPillBg = createSleekPanel(86.f, 16.f, { 8, 36, 30 }, { 52, 211, 153 }, 235, 155, false);
+        streakPillBg->setPosition({ 370.f, 85.f });
+        m_challengesTab->addChild(streakPillBg);
 
         m_dailyStreakLbl = CCLabelBMFont::create("Streak: 0d", "bigFont.fnt");
-        m_dailyStreakLbl->setScale(0.28f);
-        m_dailyStreakLbl->setColor({ 52, 211, 153 });
-        m_dailyStreakLbl->setAnchorPoint({ 1.f, 0.5f });
-        m_dailyStreakLbl->setPosition({ 401.f, 82.f });
-        m_challengesTab->addChild(m_dailyStreakLbl);
+        m_dailyStreakLbl->setScale(0.25f);
+        m_dailyStreakLbl->setColor({ 110, 231, 183 });
+        m_dailyStreakLbl->setPosition({ 43.f, 8.f });
+        streakPillBg->addChild(m_dailyStreakLbl);
 
         m_dailyNameLbl = CCLabelBMFont::create("Loading Daily...", "bigFont.fnt");
         m_dailyNameLbl->setScale(0.38f);
         m_dailyNameLbl->setColor({ 248, 250, 252 });
         m_dailyNameLbl->setAnchorPoint({ 0.f, 0.5f });
-        m_dailyNameLbl->setPosition({ 29.f, 60.f });
+        m_dailyNameLbl->setPosition({ 29.f, 62.f });
         m_challengesTab->addChild(m_dailyNameLbl);
 
+        auto* statusDailyBox = createSleekPanel(62.f, 18.f, { 20, 28, 46 }, { 100, 116, 139 }, 235, 140, false);
+        statusDailyBox->setPosition({ 382.f, 62.f });
+        m_challengesTab->addChild(statusDailyBox);
+
         m_dailyStatusLbl = CCLabelBMFont::create("OPEN", "bigFont.fnt");
-        m_dailyStatusLbl->setScale(0.34f);
+        m_dailyStatusLbl->setScale(0.29f);
         m_dailyStatusLbl->setColor({ 251, 191, 36 });
-        m_dailyStatusLbl->setAnchorPoint({ 1.f, 0.5f });
-        m_dailyStatusLbl->setPosition({ 401.f, 60.f });
-        m_challengesTab->addChild(m_dailyStatusLbl);
+        m_dailyStatusLbl->setPosition({ 31.f, 9.5f });
+        statusDailyBox->addChild(m_dailyStatusLbl);
 
         auto* dailyMenu = CCMenu::create();
-        dailyMenu->setContentSize({ 380.f, 28.f });
-        dailyMenu->setPosition({ 215.f, 32.f });
+        dailyMenu->ignoreAnchorPointForPosition(false);
+        dailyMenu->setAnchorPoint({ 0.5f, 0.5f });
+        dailyMenu->setContentSize({ 386.f, 28.f });
+        dailyMenu->setPosition({ 220.f, 31.f });
 
         auto* playDailyBtn = createVectorButton(
-            "Play Daily", 132.f, 24.f, { 5, 150, 105 }, { 52, 211, 153 }, { 255, 255, 255 },
+            "Play Daily", 126.f, 24.f, { 5, 150, 105 }, { 52, 211, 153 }, { 255, 255, 255 },
             [this](CCObject* s) { this->onPlayDailyClicked(s); }
         );
         auto* refreshBtn = createVectorButton(
-            "Refresh", 112.f, 24.f, { 30, 41, 59 }, { 100, 116, 139 }, { 226, 232, 240 },
+            "Refresh", 106.f, 24.f, { 30, 41, 59 }, { 100, 116, 139 }, { 226, 232, 240 },
             [this](CCObject* s) { this->onRefreshChallengeClicked(s); }
+        );
+        auto* openSiteBtn = createVectorButton(
+            "Open Site", 106.f, 24.f, { 14, 30, 52 }, { 56, 189, 248 }, { 125, 211, 252 },
+            [](CCObject*) {
+                geode::utils::web::openLinkInBrowser(getServerUrl());
+            }
         );
         dailyMenu->addChild(playDailyBtn);
         dailyMenu->addChild(refreshBtn);
+        dailyMenu->addChild(openSiteBtn);
         dailyMenu->setLayout(RowLayout::create()->setGap(12.f)->setAutoScale(false));
         dailyMenu->updateLayout();
         m_challengesTab->addChild(dailyMenu);
@@ -1378,33 +1520,48 @@ protected:
         m_accountTab->setPosition({ 0.f, 0.f });
         m_mainLayer->addChild(m_accountTab);
 
-        auto* accCard = createGlassBox(400.f, 214.f, { 16, 22, 37 }, { 59, 130, 246 }, 240, 95);
-        accCard->setPosition({ 215.f, 120.f });
+        auto* accCard = createSleekPanel(408.f, 220.f, { 15, 22, 38 }, { 56, 189, 248 }, 242, 110, false);
+        accCard->setPosition({ 220.f, 121.f });
         m_accountTab->addChild(accCard);
 
+        if (auto* aAccent = createGradientStrip(3.f, 210.f, { 34, 211, 238, 255 }, { 16, 185, 129, 255 }, { 0.f, -1.f })) {
+            aAccent->setPosition({ 19.f, 121.f });
+            m_accountTab->addChild(aAccent);
+        }
+
+        auto* trustPillBg = createSleekPanel(262.f, 18.f, { 8, 36, 30 }, { 52, 211, 153 }, 235, 165, false);
+        trustPillBg->setPosition({ 220.f, 214.f });
+        m_accountTab->addChild(trustPillBg);
+
+        auto* trustLbl = CCLabelBMFont::create("No GD Passwords  |  Argon + Open Source", "chatFont.fnt");
+        trustLbl->setScale(0.55f);
+        trustLbl->setColor({ 110, 231, 183 });
+        trustLbl->setPosition({ 131.f, 9.f });
+        trustPillBg->addChild(trustLbl);
+
         m_accStatusLbl = CCLabelBMFont::create("Status: Checking...", "bigFont.fnt");
-        m_accStatusLbl->setScale(0.36f);
-        m_accStatusLbl->setPosition({ 215.f, 206.f });
+        m_accStatusLbl->setScale(0.35f);
+        m_accStatusLbl->setPosition({ 220.f, 191.f });
         m_accountTab->addChild(m_accStatusLbl);
 
         m_urlLbl = CCLabelBMFont::create("Server: https://vectorgd.vercel.app", "chatFont.fnt");
-        m_urlLbl->setScale(0.60f);
+        m_urlLbl->setScale(0.58f);
         m_urlLbl->setColor({ 148, 163, 184 });
-        m_urlLbl->setPosition({ 215.f, 186.f });
+        m_urlLbl->setPosition({ 220.f, 173.f });
         m_accountTab->addChild(m_urlLbl);
 
-        m_codeInput = TextInput::create(220.f, "Pair Code", "bigFont.fnt");
+        m_codeInput = TextInput::create(230.f, "Pair Code", "bigFont.fnt");
         m_codeInput->setFilter("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-");
         m_codeInput->setMaxCharCount(16);
         m_codeInput->setLabel("8-char code from Settings");
-        m_codeInput->setPosition({ 162.f, 136.f });
+        m_codeInput->setPosition({ 166.f, 130.f });
         m_accountTab->addChild(m_codeInput);
 
         auto* pasteMenu = CCMenu::create();
         pasteMenu->ignoreAnchorPointForPosition(false);
         pasteMenu->setAnchorPoint({ 0.5f, 0.5f });
-        pasteMenu->setContentSize({ 94.f, 34.f });
-        pasteMenu->setPosition({ 338.f, 136.f });
+        pasteMenu->setContentSize({ 94.f, 32.f });
+        pasteMenu->setPosition({ 344.f, 130.f });
         auto* pasteBtn = createVectorButton(
             "Paste", 88.f, 30.f, { 30, 41, 59 }, { 96, 165, 250 }, { 248, 250, 252 },
             [this](CCObject*) {
@@ -1429,15 +1586,17 @@ protected:
         );
         accHint->setScale(0.56f);
         accHint->setColor({ 148, 163, 184 });
-        accHint->setPosition({ 215.f, 96.f });
+        accHint->setPosition({ 220.f, 92.f });
         m_accountTab->addChild(accHint);
 
         auto* accActions = CCMenu::create();
-        accActions->setContentSize({ 368.f, 36.f });
-        accActions->setPosition({ 215.f, 52.f });
+        accActions->ignoreAnchorPointForPosition(false);
+        accActions->setAnchorPoint({ 0.5f, 0.5f });
+        accActions->setContentSize({ 374.f, 34.f });
+        accActions->setPosition({ 220.f, 44.f });
 
         auto* connectBtn = createVectorButton(
-            "Connect", 112.f, 30.f, { 37, 99, 235 }, { 96, 165, 250 }, { 255, 255, 255 },
+            "Connect", 114.f, 30.f, { 37, 99, 235 }, { 96, 165, 250 }, { 255, 255, 255 },
             [this](CCObject* s) { this->onConnectClicked(s); }
         );
         auto* syncBtn = createVectorButton(
@@ -1445,14 +1604,14 @@ protected:
             [this](CCObject* s) { this->onSyncLegacyClicked(s); }
         );
         auto* unlinkBtn = createVectorButton(
-            "Unlink", 96.f, 30.f, { 127, 29, 29 }, { 248, 113, 113 }, { 254, 226, 226 },
+            "Unlink", 100.f, 30.f, { 127, 29, 29 }, { 248, 113, 113 }, { 254, 226, 226 },
             [this](CCObject* s) { this->onUnlinkClicked(s); }
         );
 
         accActions->addChild(connectBtn);
         accActions->addChild(syncBtn);
         accActions->addChild(unlinkBtn);
-        accActions->setLayout(RowLayout::create()->setGap(10.f)->setAutoScale(false));
+        accActions->setLayout(RowLayout::create()->setGap(12.f)->setAutoScale(false));
         accActions->updateLayout();
         m_accountTab->addChild(accActions);
         m_accountMenus.push_back(accActions);
@@ -1534,27 +1693,32 @@ class $modify(VectorLevelInfoLayer, LevelInfoLayer) {
         }
 
         auto winSize = CCDirector::sharedDirector()->getWinSize();
-        auto* pill = createGlassBox(122.f, 36.f, { 12, 16, 28 }, { 59, 130, 246 }, 235, 160);
-        pill->setPosition({ 68.f, winSize.height - 64.f });
+        auto* pill = createSleekPanel(128.f, 38.f, { 10, 15, 28 }, { 56, 189, 248 }, 242, 175, true);
+        pill->setPosition({ 72.f, winSize.height - 64.f });
         pill->setZOrder(25);
         pill->setID("vectorgd-pts-badge");
+
+        if (auto* accent = createGradientStrip(2.5f, 28.f, { 34, 211, 238, 255 }, { 168, 85, 247, 255 }, { 0.f, -1.f })) {
+            accent->setPosition({ 4.5f, 19.f });
+            pill->addChild(accent);
+        }
 
         auto* tagLbl = CCLabelBMFont::create("VECTOR.GD", "bigFont.fnt");
         tagLbl->setScale(0.22f);
         tagLbl->setColor({ 148, 163, 184 });
-        tagLbl->setPosition({ 61.f, 27.5f });
+        tagLbl->setPosition({ 66.f, 29.f });
         pill->addChild(tagLbl);
 
         auto* ptsLbl = CCLabelBMFont::create("Loading pts...", "bigFont.fnt");
         ptsLbl->setScale(0.32f);
         ptsLbl->setColor({ 56, 189, 248 });
-        ptsLbl->setPosition({ 61.f, 16.5f });
+        ptsLbl->setPosition({ 66.f, 17.5f });
         pill->addChild(ptsLbl);
 
         auto* subLbl = CCLabelBMFont::create("Checking...", "chatFont.fnt");
         subLbl->setScale(0.46f);
         subLbl->setColor({ 203, 213, 225 });
-        subLbl->setPosition({ 61.f, 7.f });
+        subLbl->setPosition({ 66.f, 7.5f });
         pill->addChild(subLbl);
 
         this->addChild(pill);
@@ -1600,7 +1764,7 @@ class $modify(VectorLevelInfoLayer, LevelInfoLayer) {
         if (!token.empty()) {
             req.header("Authorization", fmt::format("Bearer {}", token));
         }
-        req.userAgent("VectorGD-Geode/1.3.0");
+        req.userAgent("VectorGD-Geode/1.4.0");
         req.timeout(std::chrono::seconds(12));
 
         WeakRef<CCLabelBMFont> ptsRef(ptsLbl);
