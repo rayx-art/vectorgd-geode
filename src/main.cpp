@@ -249,6 +249,121 @@ protected:
         }
     }
 
+    static void submitPairRequest(
+        WeakRef<VectorPopup> self,
+        std::string code,
+        argon::AccountData account,
+        std::string serverUrl,
+        std::string argonToken,
+        bool allowArgonRetry
+    ) {
+        auto body = matjson::makeObject({
+            { "code", code },
+            { "gdAccountId", account.accountId },
+            { "gdUserId", account.userId },
+            { "gdUsername", account.username },
+            { "platform", getPlatformName() },
+        });
+        if (!argonToken.empty()) {
+            body["argonToken"] = argonToken;
+        }
+
+        web::WebRequest req;
+        req.header("Content-Type", "application/json");
+        req.userAgent("VectorGD-Geode/1.0.0");
+        req.timeout(std::chrono::seconds(15));
+        req.bodyJSON(body);
+
+        async::spawn(
+            req.post(fmt::format("{}/api/geode/pair", serverUrl)),
+            [self, code, account, serverUrl, argonToken, allowArgonRetry](web::WebResponse res) {
+                bool ok = false;
+                std::string tokenOut;
+                std::string userOut;
+                std::string errOut = fmt::format("HTTP {}", res.code());
+
+                if (auto jsonRes = res.json(); jsonRes.isOk()) {
+                    auto obj = jsonRes.unwrap();
+                    if (res.ok() && obj["ok"].asBool().unwrapOr(false)) {
+                        tokenOut = obj["token"].asString().unwrapOr("");
+                        userOut = obj["username"].asString().unwrapOr("");
+                        if (!tokenOut.empty()) {
+                            ok = true;
+                        }
+                    } else {
+                        errOut = obj["modError"].asString().unwrapOr(
+                            obj["error"].asString().unwrapOr(errOut)
+                        );
+                    }
+                }
+
+                // If cached Argon token was rejected (401), clear it once and retry fresh auth
+                if (!ok && res.code() == 401 && !argonToken.empty() && allowArgonRetry) {
+                    geode::queueInMainThread([self, code, account, serverUrl]() {
+                        argon::clearToken(account);
+                        if (auto popup = self.lock()) {
+                            if (popup->m_statusLabel) {
+                                popup->m_statusLabel->setString("Status: Refreshing Argon token...");
+                                popup->m_statusLabel->setColor({ 250, 204, 21 });
+                            }
+                        }
+                        async::spawn(
+                            argon::startAuth(account),
+                            [self, code, account, serverUrl](Result<std::string> retryRes) {
+                                std::string nextToken = retryRes.isOk()
+                                    ? std::move(retryRes).unwrap()
+                                    : std::string();
+                                if (retryRes.isErr()) {
+                                    log::warn("VectorGD Argon retry failed ({}), using direct pair", retryRes.unwrapErr());
+                                }
+                                submitPairRequest(self, code, account, serverUrl, nextToken, false);
+                            }
+                        );
+                    });
+                    return;
+                }
+
+                geode::queueInMainThread([self, ok, tokenOut, userOut, errOut]() {
+                    if (ok) {
+                        setAuthToken(tokenOut);
+                        setLinkedUser(userOut);
+                        Notification::create(
+                            fmt::format("VectorGD connected ({})", userOut.empty() ? "OK" : userOut),
+                            NotificationIcon::Success,
+                            3.0f
+                        )->show();
+
+                        if (auto popup = self.lock()) {
+                            popup->m_busy = false;
+                            popup->refreshStatus();
+                        }
+
+                        syncLegacyDemons([self](bool syncOk, std::string msg) {
+                            Notification::create(
+                                msg,
+                                syncOk ? NotificationIcon::Success : NotificationIcon::Info,
+                                3.0f
+                            )->show();
+                            if (auto popup = self.lock()) {
+                                popup->refreshStatus();
+                            }
+                        });
+                    } else {
+                        if (auto popup = self.lock()) {
+                            popup->m_busy = false;
+                            popup->refreshStatus();
+                        }
+                        Notification::create(
+                            fmt::format("Pair failed: {}", errOut),
+                            NotificationIcon::Error,
+                            3.5f
+                        )->show();
+                    }
+                });
+            }
+        );
+    }
+
     void onConnectClicked(CCObject*) {
         if (m_busy) return;
 
@@ -294,108 +409,26 @@ protected:
         WeakRef<VectorPopup> self(this);
         std::string serverUrl = getServerUrl();
 
-        // Clear any stale legacy cached Argon token before requesting fresh auth
-        argon::clearToken(account);
-
         async::spawn(
             argon::startAuth(account),
             [self, code, account, serverUrl](Result<std::string> argonRes) {
-                if (argonRes.isErr()) {
+                std::string argonToken;
+                if (argonRes.isOk()) {
+                    argonToken = std::move(argonRes).unwrap();
+                } else {
                     std::string err = argonRes.unwrapErr();
-                    geode::queueInMainThread([self, err]() {
+                    log::warn("VectorGD Argon timed out/failed ({}), falling back to direct pair", err);
+                    geode::queueInMainThread([self]() {
                         if (auto popup = self.lock()) {
-                            popup->m_busy = false;
-                            popup->refreshStatus();
+                            if (popup->m_statusLabel) {
+                                popup->m_statusLabel->setString("Status: Argon timeout, direct pair...");
+                                popup->m_statusLabel->setColor({ 250, 204, 21 });
+                            }
                         }
-                        Notification::create(
-                            fmt::format("Argon failed: {}", err),
-                            NotificationIcon::Error,
-                            3.0f
-                        )->show();
                     });
-                    return;
                 }
 
-                std::string argonToken = std::move(argonRes).unwrap();
-
-                auto body = matjson::makeObject({
-                    { "code", code },
-                    { "argonToken", argonToken },
-                    { "gdAccountId", account.accountId },
-                    { "gdUserId", account.userId },
-                    { "gdUsername", account.username },
-                    { "platform", getPlatformName() },
-                });
-
-                web::WebRequest req;
-                req.header("Content-Type", "application/json");
-                req.userAgent("VectorGD-Geode/1.0.0");
-                req.timeout(std::chrono::seconds(15));
-                req.bodyJSON(body);
-
-                async::spawn(
-                    req.post(fmt::format("{}/api/geode/pair", serverUrl)),
-                    [self](web::WebResponse res) {
-                        bool ok = false;
-                        std::string tokenOut;
-                        std::string userOut;
-                        std::string errOut = fmt::format("HTTP {}", res.code());
-
-                        if (auto jsonRes = res.json(); jsonRes.isOk()) {
-                            auto obj = jsonRes.unwrap();
-                            if (res.ok() && obj["ok"].asBool().unwrapOr(false)) {
-                                tokenOut = obj["token"].asString().unwrapOr("");
-                                userOut = obj["username"].asString().unwrapOr("");
-                                if (!tokenOut.empty()) {
-                                    ok = true;
-                                }
-                            } else {
-                                errOut = obj["modError"].asString().unwrapOr(
-                                    obj["error"].asString().unwrapOr(errOut)
-                                );
-                            }
-                        }
-
-                        geode::queueInMainThread([self, ok, tokenOut, userOut, errOut]() {
-                            if (ok) {
-                                setAuthToken(tokenOut);
-                                setLinkedUser(userOut);
-                                Notification::create(
-                                    fmt::format("VectorGD connected ({})", userOut.empty() ? "OK" : userOut),
-                                    NotificationIcon::Success,
-                                    3.0f
-                                )->show();
-
-                                if (auto popup = self.lock()) {
-                                    popup->m_busy = false;
-                                    popup->refreshStatus();
-                                }
-
-                                // Trigger initial Legacy cache import automatically
-                                syncLegacyDemons([self](bool syncOk, std::string msg) {
-                                    Notification::create(
-                                        msg,
-                                        syncOk ? NotificationIcon::Success : NotificationIcon::Info,
-                                        3.0f
-                                    )->show();
-                                    if (auto popup = self.lock()) {
-                                        popup->refreshStatus();
-                                    }
-                                });
-                            } else {
-                                if (auto popup = self.lock()) {
-                                    popup->m_busy = false;
-                                    popup->refreshStatus();
-                                }
-                                Notification::create(
-                                    fmt::format("Pair failed: {}", errOut),
-                                    NotificationIcon::Error,
-                                    3.5f
-                                )->show();
-                            }
-                        });
-                    }
-                );
+                submitPairRequest(self, code, account, serverUrl, argonToken, !argonToken.empty());
             }
         );
     }
