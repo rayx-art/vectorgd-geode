@@ -233,6 +233,60 @@ namespace {
         return strip;
     }
 
+    CCNode* createSpritePanel(
+        std::string const& sprName,
+        float w,
+        float h,
+        ccColor3B fallbackFill = { 15, 22, 38 },
+        ccColor3B fallbackBorder = { 56, 189, 248 }
+    ) {
+        auto* root = CCNode::create();
+        root->setContentSize({ w, h });
+        root->setAnchorPoint({ 0.5f, 0.5f });
+
+        if (auto* spr = CCSprite::create(sprName.c_str())) {
+            auto sz = spr->getContentSize();
+            if (sz.width > 0.f && sz.height > 0.f) {
+                spr->setScaleX(w / sz.width);
+                spr->setScaleY(h / sz.height);
+                spr->setPosition({ w / 2.f, h / 2.f });
+                root->addChild(spr);
+                return root;
+            }
+        }
+        auto* fallback = createSleekPanel(w, h, fallbackFill, fallbackBorder, 242, 140, false);
+        fallback->setPosition({ w / 2.f, h / 2.f });
+        root->addChild(fallback);
+        return root;
+    }
+
+    CCMenuItemSpriteExtra* createSpriteButton(
+        std::string const& sprName,
+        std::string const& text,
+        float w,
+        float h,
+        ccColor3B textColor,
+        std::function<void(CCObject*)> cb,
+        ccColor3B fallbackFill = { 30, 41, 59 },
+        ccColor3B fallbackBorder = { 56, 189, 248 }
+    ) {
+        auto* container = createSpritePanel(sprName, w, h, fallbackFill, fallbackBorder);
+        container->setAnchorPoint({ 0.f, 0.f });
+        if (auto* lbl = CCLabelBMFont::create(text.c_str(), "bigFont.fnt")) {
+            lbl->setScale(0.35f);
+            float maxW = std::max(20.f, w - 12.f);
+            float curW = lbl->getScaledContentSize().width;
+            if (curW > maxW && curW > 0.f) {
+                lbl->setScale(lbl->getScale() * (maxW / curW));
+            }
+            lbl->setColor(textColor);
+            lbl->setAnchorPoint({ 0.5f, 0.5f });
+            lbl->setPosition({ w / 2.f, h / 2.f + 0.5f });
+            container->addChild(lbl);
+        }
+        return CCMenuItemExt::createSpriteExtra(container, std::move(cb));
+    }
+
     CCMenuItemSpriteExtra* createVectorButton(
         std::string const& text,
         float w,
@@ -274,7 +328,7 @@ namespace {
 
         web::WebRequest req;
         req.header("Authorization", fmt::format("Bearer {}", token));
-        req.userAgent("VectorGD-Geode/1.4.0");
+        req.userAgent("VectorGD-Geode/1.5.0");
         req.timeout(std::chrono::seconds(15));
 
         std::string endpoint = fmt::format("{}/api/geode/roulette", getServerUrl());
@@ -368,7 +422,7 @@ namespace {
         web::WebRequest req;
         req.header("Content-Type", "application/json");
         req.header("Authorization", fmt::format("Bearer {}", token));
-        req.userAgent("VectorGD-Geode/1.4.0");
+        req.userAgent("VectorGD-Geode/1.5.0");
         req.timeout(std::chrono::seconds(15));
         req.bodyJSON(payload);
 
@@ -428,7 +482,7 @@ namespace {
         web::WebRequest req;
         req.header("Content-Type", "application/json");
         req.header("Authorization", fmt::format("Bearer {}", token));
-        req.userAgent("VectorGD-Geode/1.4.0");
+        req.userAgent("VectorGD-Geode/1.5.0");
         req.timeout(std::chrono::seconds(20));
         req.bodyJSON(payload);
 
@@ -514,7 +568,7 @@ namespace {
         web::WebRequest req;
         req.header("Content-Type", "application/json");
         req.header("Authorization", fmt::format("Bearer {}", token));
-        req.userAgent("VectorGD-Geode/1.4.0");
+        req.userAgent("VectorGD-Geode/1.5.0");
         req.timeout(std::chrono::seconds(15));
         req.bodyJSON(payload);
 
@@ -606,7 +660,7 @@ namespace {
         web::WebRequest req;
         req.header("Content-Type", "application/json");
         req.header("Authorization", fmt::format("Bearer {}", token));
-        req.userAgent("VectorGD-Geode/1.4.0");
+        req.userAgent("VectorGD-Geode/1.5.0");
         req.timeout(std::chrono::seconds(20));
         req.bodyJSON(payload);
 
@@ -705,7 +759,6 @@ namespace {
 class VectorPopup : public geode::Popup {
 protected:
     CCLabelBMFont* m_statusPill = nullptr;
-    CCNode* m_statusDot = nullptr;
 
     // Tab switching
     bool m_showChallenges = true;
@@ -865,10 +918,10 @@ protected:
                 : "Offline";
             m_statusPill->setString(pill.c_str());
             m_statusPill->setColor(connected ? ccColor3B{ 110, 231, 183 } : ccColor3B{ 252, 165, 165 });
-        }
-        if (m_statusDot) {
-            if (auto* dotSpr = typeinfo_cast<CCScale9Sprite*>(m_statusDot)) {
-                dotSpr->setColor(connected ? ccColor3B{ 52, 211, 153 } : ccColor3B{ 248, 113, 113 });
+            float maxW = 94.f;
+            float curW = m_statusPill->getScaledContentSize().width;
+            if (curW > maxW && curW > 0.f) {
+                m_statusPill->setScale(m_statusPill->getScale() * (maxW / curW));
             }
         }
         if (m_accStatusLbl) {
@@ -905,7 +958,7 @@ protected:
 
         web::WebRequest req;
         req.header("Content-Type", "application/json");
-        req.userAgent("VectorGD-Geode/1.4.0");
+        req.userAgent("VectorGD-Geode/1.5.0");
         req.timeout(std::chrono::seconds(15));
         req.bodyJSON(body);
 
@@ -1229,77 +1282,74 @@ protected:
             m_closeBtn->setScale(0.78f);
         }
 
-        // Replace default GD wood/brown popup background with 2x Hi-DPI VECTOR.GD dark-glass theme
+        // Replace default GD popup background with 4x UHD gradient glass theme
         if (m_bgSprite) {
             m_bgSprite->setVisible(false);
         }
-        auto* windowGlass = createSleekPanel(440.f, 316.f, { 9, 13, 24 }, { 56, 189, 248 }, 248, 135, true);
+        auto* windowGlass = createSpritePanel("panel_window.png"_spr, 440.f, 316.f, { 9, 13, 24 }, { 56, 189, 248 });
         windowGlass->setZOrder(-2);
         m_mainLayer->addChildAtPosition(windowGlass, Anchor::Center);
 
-        if (auto* topAccent = createGradientStrip(436.f, 2.5f, { 34, 211, 238, 255 }, { 168, 85, 247, 255 })) {
-            m_mainLayer->addChildAtPosition(topAccent, Anchor::Top, ccp(0, -2.f));
-        }
-
         // Sleek Branded Header Bar
-        auto* headerBar = createSleekPanel(436.f, 42.f, { 15, 22, 40 }, { 59, 130, 246 }, 245, 75, false);
+        auto* headerBar = createSpritePanel("panel_header.png"_spr, 436.f, 44.f, { 15, 22, 40 }, { 59, 130, 246 });
         headerBar->setZOrder(-1);
         m_mainLayer->addChildAtPosition(headerBar, Anchor::Top, ccp(0, -24.f));
 
-        if (auto* starIcon = CCSprite::createWithSpriteFrameName("GJ_starsIcon_001.png")) {
+        if (auto* logoSpr = CCSprite::create("logo_mark.png"_spr)) {
+            auto lsz = logoSpr->getContentSize();
+            if (lsz.width > 0.f && lsz.height > 0.f) {
+                logoSpr->setScaleX(22.f / lsz.width);
+                logoSpr->setScaleY(22.f / lsz.height);
+            }
+            m_mainLayer->addChildAtPosition(logoSpr, Anchor::TopLeft, ccp(46.f, -24.f));
+        } else if (auto* starIcon = CCSprite::createWithSpriteFrameName("GJ_starsIcon_001.png")) {
             starIcon->setScale(0.56f);
             starIcon->setColor({ 56, 189, 248 });
             m_mainLayer->addChildAtPosition(starIcon, Anchor::TopLeft, ccp(46.f, -24.f));
         }
 
+        float startX = 64.f;
         auto* titleVec = CCLabelBMFont::create("VECTOR", "bigFont.fnt");
         titleVec->setScale(0.46f);
         titleVec->setAnchorPoint({ 0.f, 0.5f });
         titleVec->setColor({ 248, 250, 252 });
-        m_mainLayer->addChildAtPosition(titleVec, Anchor::TopLeft, ccp(60.f, -24.f));
+        m_mainLayer->addChildAtPosition(titleVec, Anchor::TopLeft, ccp(startX, -24.f));
 
+        float gdX = startX + titleVec->getScaledContentSize().width + 1.5f;
         auto* titleGd = CCLabelBMFont::create(".GD", "bigFont.fnt");
         titleGd->setScale(0.46f);
         titleGd->setAnchorPoint({ 0.f, 0.5f });
         titleGd->setColor({ 34, 211, 238 });
-        m_mainLayer->addChildAtPosition(titleGd, Anchor::TopLeft, ccp(129.f, -24.f));
+        m_mainLayer->addChildAtPosition(titleGd, Anchor::TopLeft, ccp(gdX, -24.f));
 
-        auto* verBadge = createSleekPanel(40.f, 16.f, { 14, 34, 62 }, { 56, 189, 248 }, 240, 175, false);
-        if (auto* verLbl = CCLabelBMFont::create("v1.4", "bigFont.fnt")) {
+        float verX = gdX + titleGd->getScaledContentSize().width + 26.f;
+        auto* verBadge = createSpritePanel("pill_ver.png"_spr, 40.f, 16.f, { 12, 44, 76 }, { 56, 189, 248 });
+        if (auto* verLbl = CCLabelBMFont::create("v1.5", "bigFont.fnt")) {
             verLbl->setScale(0.26f);
-            verLbl->setColor({ 125, 211, 252 });
+            verLbl->setColor({ 165, 243, 252 });
             verLbl->setPosition({ 20.f, 8.5f });
             verBadge->addChild(verLbl);
         }
-        m_mainLayer->addChildAtPosition(verBadge, Anchor::TopLeft, ccp(189.f, -24.f));
+        m_mainLayer->addChildAtPosition(verBadge, Anchor::TopLeft, ccp(verX, -24.f));
 
-        // Status Pill on header right
-        auto* statusBox = createSleekPanel(116.f, 22.f, { 12, 20, 36 }, { 51, 65, 85 }, 240, 160, false);
+        // Clean Status Pill on header right (no avatar/dot square)
+        auto* statusBox = createSpritePanel("pill_status.png"_spr, 110.f, 22.f, { 12, 24, 42 }, { 34, 211, 238 });
         m_mainLayer->addChildAtPosition(statusBox, Anchor::TopRight, ccp(-70.f, -24.f));
 
-        if (auto* dot = CCScale9Sprite::create("square02b_001.png")) {
-            dot->setContentSize({ 14.f, 14.f });
-            dot->setScale(0.5f);
-            dot->setColor({ 248, 113, 113 });
-            dot->setPosition({ 13.f, 11.f });
-            statusBox->addChild(dot);
-            m_statusDot = dot;
-        }
-
         m_statusPill = CCLabelBMFont::create("Offline", "bigFont.fnt");
-        m_statusPill->setScale(0.29f);
-        m_statusPill->setAnchorPoint({ 0.f, 0.5f });
-        m_statusPill->setPosition({ 23.f, 11.5f });
+        m_statusPill->setScale(0.30f);
+        m_statusPill->setAnchorPoint({ 0.5f, 0.5f });
+        m_statusPill->setPosition({ 55.f, 11.5f });
         statusBox->addChild(m_statusPill);
 
         // Bulletproof Segmented Tab Switcher (Challenges | Account & Sync)
-        auto* tabTrack = createSleekPanel(408.f, 30.f, { 13, 19, 34 }, { 71, 85, 105 }, 240, 115, false);
+        auto* tabTrack = createSpritePanel("tab_track.png"_spr, 408.f, 30.f, { 13, 19, 34 }, { 71, 85, 105 });
         m_mainLayer->addChildAtPosition(tabTrack, Anchor::Top, ccp(0, -64.f));
 
-        m_tabChallengesActiveBg = createSleekPanel(200.f, 24.f, { 37, 99, 235 }, { 96, 165, 250 }, 245, 210, false);
+        m_tabChallengesActiveBg = createSpritePanel("tab_active.png"_spr, 200.f, 24.f, { 37, 99, 235 }, { 96, 165, 250 });
         m_mainLayer->addChildAtPosition(m_tabChallengesActiveBg, Anchor::Top, ccp(-101.f, -64.f));
 
-        m_tabAccountActiveBg = createSleekPanel(200.f, 24.f, { 37, 99, 235 }, { 96, 165, 250 }, 245, 210, false);
+        m_tabAccountActiveBg = createSpritePanel("tab_active.png"_spr, 200.f, 24.f, { 37, 99, 235 }, { 96, 165, 250 });
         m_mainLayer->addChildAtPosition(m_tabAccountActiveBg, Anchor::Top, ccp(101.f, -64.f));
 
         m_tabChallengesLbl = CCLabelBMFont::create("Challenges", "bigFont.fnt");
@@ -1346,26 +1396,21 @@ protected:
         m_mainLayer->addChild(m_challengesTab);
 
         // Card 1: Demon Roulette
-        auto* rouletteCard = createSleekPanel(408.f, 124.f, { 15, 22, 38 }, { 56, 189, 248 }, 242, 110, false);
+        auto* rouletteCard = createSpritePanel("panel_card_roulette.png"_spr, 408.f, 124.f, { 15, 22, 38 }, { 56, 189, 248 });
         rouletteCard->setPosition({ 220.f, 169.f });
         m_challengesTab->addChild(rouletteCard);
 
-        if (auto* rAccent = createGradientStrip(3.f, 114.f, { 34, 211, 238, 255 }, { 59, 130, 246, 255 }, { 0.f, -1.f })) {
-            rAccent->setPosition({ 19.f, 169.f });
-            m_challengesTab->addChild(rAccent);
-        }
-
-        auto* rBadgeBg = createSleekPanel(104.f, 17.f, { 14, 34, 62 }, { 59, 130, 246 }, 240, 150, false);
+        auto* rBadgeBg = createSpritePanel("pill_badge_cyan.png"_spr, 104.f, 17.f, { 14, 34, 62 }, { 59, 130, 246 });
         rBadgeBg->setPosition({ 80.f, 216.f });
         m_challengesTab->addChild(rBadgeBg);
 
         auto* rouletteBadge = CCLabelBMFont::create("DEMON ROULETTE", "bigFont.fnt");
         rouletteBadge->setScale(0.25f);
-        rouletteBadge->setColor({ 125, 211, 252 });
+        rouletteBadge->setColor({ 165, 243, 252 });
         rouletteBadge->setPosition({ 52.f, 8.5f });
         rBadgeBg->addChild(rouletteBadge);
 
-        auto* metaPillBg = createSleekPanel(124.f, 17.f, { 20, 28, 46 }, { 71, 85, 105 }, 235, 120, false);
+        auto* metaPillBg = createSpritePanel("pill_badge_meta.png"_spr, 124.f, 17.f, { 20, 28, 46 }, { 71, 85, 105 });
         metaPillBg->setPosition({ 351.f, 216.f });
         m_challengesTab->addChild(metaPillBg);
 
@@ -1389,14 +1434,14 @@ protected:
         m_rouletteSubLbl->setPosition({ 29.f, 169.f });
         m_challengesTab->addChild(m_rouletteSubLbl);
 
-        auto* targetPillBg = createSleekPanel(64.f, 28.f, { 12, 38, 58 }, { 56, 189, 248 }, 245, 200, false);
-        targetPillBg->setPosition({ 381.f, 180.f });
+        auto* targetPillBg = createSpritePanel("pill_target.png"_spr, 68.f, 28.f, { 12, 38, 58 }, { 56, 189, 248 });
+        targetPillBg->setPosition({ 379.f, 180.f });
         m_challengesTab->addChild(targetPillBg);
 
         m_rouletteTargetLbl = CCLabelBMFont::create("1%+", "bigFont.fnt");
         m_rouletteTargetLbl->setScale(0.40f);
-        m_rouletteTargetLbl->setColor({ 56, 189, 248 });
-        m_rouletteTargetLbl->setPosition({ 32.f, 14.5f });
+        m_rouletteTargetLbl->setColor({ 103, 232, 249 });
+        m_rouletteTargetLbl->setPosition({ 34.f, 14.5f });
         targetPillBg->addChild(m_rouletteTargetLbl);
 
         auto* rouletteMenu = CCMenu::create();
@@ -1405,24 +1450,27 @@ protected:
         rouletteMenu->setContentSize({ 386.f, 30.f });
         rouletteMenu->setPosition({ 220.f, 128.f });
 
-        auto* playRBtn = createVectorButton(
-            "Play", 80.f, 26.f, { 37, 99, 235 }, { 96, 165, 250 }, { 255, 255, 255 },
-            [this](CCObject* s) { this->onPlayRouletteClicked(s); }
+        auto* playRBtn = createSpriteButton(
+            "btn_play.png"_spr, "Play", 80.f, 26.f, { 255, 255, 255 },
+            [this](CCObject* s) { this->onPlayRouletteClicked(s); },
+            { 37, 99, 235 }, { 96, 165, 250 }
         );
-        auto* skipRBtn = createVectorButton(
-            "Skip", 74.f, 26.f, { 30, 41, 59 }, { 245, 158, 11 }, { 251, 191, 36 },
-            [this](CCObject* s) { this->onSkipRouletteClicked(s); }
+        auto* skipRBtn = createSpriteButton(
+            "btn_skip.png"_spr, "Skip", 74.f, 26.f, { 253, 224, 71 },
+            [this](CCObject* s) { this->onSkipRouletteClicked(s); },
+            { 46, 30, 16 }, { 245, 158, 11 }
         );
-        auto* newRBtn = createVectorButton(
-            "New Run", 96.f, 26.f, { 30, 41, 59 }, { 99, 102, 241 }, { 224, 231, 255 },
-            [this](CCObject* s) { this->onNewRouletteClicked(s); }
+        auto* newRBtn = createSpriteButton(
+            "btn_newrun.png"_spr, "New Run", 96.f, 26.f, { 237, 233, 254 },
+            [this](CCObject* s) { this->onNewRouletteClicked(s); },
+            { 67, 56, 202 }, { 129, 140, 248 }
         );
 
-        auto* presetNode = createSleekPanel(104.f, 26.f, { 14, 30, 52 }, { 56, 189, 248 }, 242, 185, false);
+        auto* presetNode = createSpritePanel("btn_tier.png"_spr, 104.f, 26.f, { 14, 30, 52 }, { 56, 189, 248 });
         presetNode->setAnchorPoint({ 0.f, 0.f });
         m_presetBtnLbl = CCLabelBMFont::create("Tier: Auto", "bigFont.fnt");
         m_presetBtnLbl->setScale(0.32f);
-        m_presetBtnLbl->setColor({ 125, 211, 252 });
+        m_presetBtnLbl->setColor({ 165, 243, 252 });
         m_presetBtnLbl->setPosition({ 52.f, 13.5f });
         presetNode->addChild(m_presetBtnLbl);
         auto* presetBtn = CCMenuItemExt::createSpriteExtra(
@@ -1440,32 +1488,27 @@ protected:
         m_challengesMenus.push_back(rouletteMenu);
 
         // Card 2: Daily Demon
-        auto* dailyCard = createSleekPanel(408.f, 88.f, { 15, 22, 38 }, { 52, 211, 153 }, 242, 105, false);
+        auto* dailyCard = createSpritePanel("panel_card_daily.png"_spr, 408.f, 88.f, { 15, 22, 38 }, { 52, 211, 153 });
         dailyCard->setPosition({ 220.f, 55.f });
         m_challengesTab->addChild(dailyCard);
 
-        if (auto* dAccent = createGradientStrip(3.f, 78.f, { 16, 185, 129, 255 }, { 56, 189, 248, 255 }, { 0.f, -1.f })) {
-            dAccent->setPosition({ 19.f, 55.f });
-            m_challengesTab->addChild(dAccent);
-        }
-
-        auto* dailyBadgeBg = createSleekPanel(88.f, 16.f, { 34, 24, 14 }, { 245, 158, 11 }, 235, 155, false);
+        auto* dailyBadgeBg = createSpritePanel("pill_badge_amber.png"_spr, 88.f, 16.f, { 44, 28, 14 }, { 245, 158, 11 });
         dailyBadgeBg->setPosition({ 72.f, 85.f });
         m_challengesTab->addChild(dailyBadgeBg);
 
         auto* dailyBadge = CCLabelBMFont::create("DAILY DEMON", "bigFont.fnt");
         dailyBadge->setScale(0.24f);
-        dailyBadge->setColor({ 251, 191, 36 });
+        dailyBadge->setColor({ 253, 224, 71 });
         dailyBadge->setPosition({ 44.f, 8.f });
         dailyBadgeBg->addChild(dailyBadge);
 
-        auto* streakPillBg = createSleekPanel(86.f, 16.f, { 8, 36, 30 }, { 52, 211, 153 }, 235, 155, false);
+        auto* streakPillBg = createSpritePanel("pill_badge_emerald.png"_spr, 86.f, 16.f, { 8, 36, 30 }, { 52, 211, 153 });
         streakPillBg->setPosition({ 370.f, 85.f });
         m_challengesTab->addChild(streakPillBg);
 
         m_dailyStreakLbl = CCLabelBMFont::create("Streak: 0d", "bigFont.fnt");
         m_dailyStreakLbl->setScale(0.25f);
-        m_dailyStreakLbl->setColor({ 110, 231, 183 });
+        m_dailyStreakLbl->setColor({ 167, 243, 208 });
         m_dailyStreakLbl->setPosition({ 43.f, 8.f });
         streakPillBg->addChild(m_dailyStreakLbl);
 
@@ -1476,7 +1519,7 @@ protected:
         m_dailyNameLbl->setPosition({ 29.f, 62.f });
         m_challengesTab->addChild(m_dailyNameLbl);
 
-        auto* statusDailyBox = createSleekPanel(62.f, 18.f, { 20, 28, 46 }, { 100, 116, 139 }, 235, 140, false);
+        auto* statusDailyBox = createSpritePanel("pill_badge_status.png"_spr, 62.f, 18.f, { 16, 32, 46 }, { 52, 211, 153 });
         statusDailyBox->setPosition({ 382.f, 62.f });
         m_challengesTab->addChild(statusDailyBox);
 
@@ -1492,19 +1535,22 @@ protected:
         dailyMenu->setContentSize({ 386.f, 28.f });
         dailyMenu->setPosition({ 220.f, 31.f });
 
-        auto* playDailyBtn = createVectorButton(
-            "Play Daily", 126.f, 24.f, { 5, 150, 105 }, { 52, 211, 153 }, { 255, 255, 255 },
-            [this](CCObject* s) { this->onPlayDailyClicked(s); }
+        auto* playDailyBtn = createSpriteButton(
+            "btn_daily.png"_spr, "Play Daily", 126.f, 24.f, { 255, 255, 255 },
+            [this](CCObject* s) { this->onPlayDailyClicked(s); },
+            { 5, 150, 105 }, { 52, 211, 153 }
         );
-        auto* refreshBtn = createVectorButton(
-            "Refresh", 106.f, 24.f, { 30, 41, 59 }, { 100, 116, 139 }, { 226, 232, 240 },
-            [this](CCObject* s) { this->onRefreshChallengeClicked(s); }
+        auto* refreshBtn = createSpriteButton(
+            "btn_refresh.png"_spr, "Refresh", 106.f, 24.f, { 226, 232, 240 },
+            [this](CCObject* s) { this->onRefreshChallengeClicked(s); },
+            { 30, 41, 59 }, { 100, 116, 139 }
         );
-        auto* openSiteBtn = createVectorButton(
-            "Open Site", 106.f, 24.f, { 14, 30, 52 }, { 56, 189, 248 }, { 125, 211, 252 },
+        auto* openSiteBtn = createSpriteButton(
+            "btn_opensite.png"_spr, "Open Site", 106.f, 24.f, { 165, 243, 252 },
             [](CCObject*) {
                 geode::utils::web::openLinkInBrowser(getServerUrl());
-            }
+            },
+            { 14, 30, 52 }, { 56, 189, 248 }
         );
         dailyMenu->addChild(playDailyBtn);
         dailyMenu->addChild(refreshBtn);
@@ -1520,22 +1566,17 @@ protected:
         m_accountTab->setPosition({ 0.f, 0.f });
         m_mainLayer->addChild(m_accountTab);
 
-        auto* accCard = createSleekPanel(408.f, 220.f, { 15, 22, 38 }, { 56, 189, 248 }, 242, 110, false);
+        auto* accCard = createSpritePanel("panel_card_account.png"_spr, 408.f, 220.f, { 15, 22, 38 }, { 56, 189, 248 });
         accCard->setPosition({ 220.f, 121.f });
         m_accountTab->addChild(accCard);
 
-        if (auto* aAccent = createGradientStrip(3.f, 210.f, { 34, 211, 238, 255 }, { 16, 185, 129, 255 }, { 0.f, -1.f })) {
-            aAccent->setPosition({ 19.f, 121.f });
-            m_accountTab->addChild(aAccent);
-        }
-
-        auto* trustPillBg = createSleekPanel(262.f, 18.f, { 8, 36, 30 }, { 52, 211, 153 }, 235, 165, false);
+        auto* trustPillBg = createSpritePanel("pill_trust.png"_spr, 262.f, 18.f, { 8, 36, 30 }, { 52, 211, 153 });
         trustPillBg->setPosition({ 220.f, 214.f });
         m_accountTab->addChild(trustPillBg);
 
         auto* trustLbl = CCLabelBMFont::create("No GD Passwords  |  Argon + Open Source", "chatFont.fnt");
         trustLbl->setScale(0.55f);
-        trustLbl->setColor({ 110, 231, 183 });
+        trustLbl->setColor({ 167, 243, 208 });
         trustLbl->setPosition({ 131.f, 9.f });
         trustPillBg->addChild(trustLbl);
 
@@ -1562,8 +1603,8 @@ protected:
         pasteMenu->setAnchorPoint({ 0.5f, 0.5f });
         pasteMenu->setContentSize({ 94.f, 32.f });
         pasteMenu->setPosition({ 344.f, 130.f });
-        auto* pasteBtn = createVectorButton(
-            "Paste", 88.f, 30.f, { 30, 41, 59 }, { 96, 165, 250 }, { 248, 250, 252 },
+        auto* pasteBtn = createSpriteButton(
+            "btn_paste.png"_spr, "Paste", 88.f, 30.f, { 248, 250, 252 },
             [this](CCObject*) {
                 std::string clip = sanitizePairCode(geode::utils::clipboard::read());
                 if (clip.empty()) {
@@ -1572,7 +1613,8 @@ protected:
                 }
                 if (m_codeInput) m_codeInput->setString(clip);
                 Notification::create(fmt::format("Pasted: {}", clip), NotificationIcon::Info, 1.8f)->show();
-            }
+            },
+            { 30, 41, 59 }, { 96, 165, 250 }
         );
         pasteMenu->addChild(pasteBtn);
         pasteMenu->setLayout(RowLayout::create()->setAutoScale(false));
@@ -1595,17 +1637,20 @@ protected:
         accActions->setContentSize({ 374.f, 34.f });
         accActions->setPosition({ 220.f, 44.f });
 
-        auto* connectBtn = createVectorButton(
-            "Connect", 114.f, 30.f, { 37, 99, 235 }, { 96, 165, 250 }, { 255, 255, 255 },
-            [this](CCObject* s) { this->onConnectClicked(s); }
+        auto* connectBtn = createSpriteButton(
+            "btn_connect.png"_spr, "Connect", 114.f, 30.f, { 255, 255, 255 },
+            [this](CCObject* s) { this->onConnectClicked(s); },
+            { 37, 99, 235 }, { 96, 165, 250 }
         );
-        auto* syncBtn = createVectorButton(
-            "Sync Save", 118.f, 30.f, { 5, 150, 105 }, { 52, 211, 153 }, { 255, 255, 255 },
-            [this](CCObject* s) { this->onSyncLegacyClicked(s); }
+        auto* syncBtn = createSpriteButton(
+            "btn_sync.png"_spr, "Sync Save", 118.f, 30.f, { 255, 255, 255 },
+            [this](CCObject* s) { this->onSyncLegacyClicked(s); },
+            { 5, 150, 105 }, { 52, 211, 153 }
         );
-        auto* unlinkBtn = createVectorButton(
-            "Unlink", 100.f, 30.f, { 127, 29, 29 }, { 248, 113, 113 }, { 254, 226, 226 },
-            [this](CCObject* s) { this->onUnlinkClicked(s); }
+        auto* unlinkBtn = createSpriteButton(
+            "btn_unlink.png"_spr, "Unlink", 100.f, 30.f, { 254, 226, 226 },
+            [this](CCObject* s) { this->onUnlinkClicked(s); },
+            { 127, 29, 29 }, { 248, 113, 113 }
         );
 
         accActions->addChild(connectBtn);
@@ -1649,12 +1694,21 @@ class $modify(VectorMenuLayer, MenuLayer) {
     bool init() {
         if (!MenuLayer::init()) return false;
 
-        auto spr = CircleButtonSprite::createWithSpriteFrameName(
-            "GJ_starsIcon_001.png",
-            1.0f,
-            CircleBaseColor::Blue,
-            CircleBaseSize::MediumAlt
-        );
+        CircleButtonSprite* spr = nullptr;
+        if (auto* logoSpr = CCSprite::create("logo_mark.png"_spr)) {
+            spr = CircleButtonSprite::create(
+                logoSpr,
+                CircleBaseColor::DarkPurple,
+                CircleBaseSize::MediumAlt
+            );
+        } else {
+            spr = CircleButtonSprite::createWithSpriteFrameName(
+                "GJ_starsIcon_001.png",
+                1.0f,
+                CircleBaseColor::Blue,
+                CircleBaseSize::MediumAlt
+            );
+        }
 
         auto btn = CCMenuItemExt::createSpriteExtra(spr, [](CCObject*) {
             if (auto* popup = VectorPopup::create()) {
@@ -1693,32 +1747,27 @@ class $modify(VectorLevelInfoLayer, LevelInfoLayer) {
         }
 
         auto winSize = CCDirector::sharedDirector()->getWinSize();
-        auto* pill = createSleekPanel(128.f, 38.f, { 10, 15, 28 }, { 56, 189, 248 }, 242, 175, true);
-        pill->setPosition({ 72.f, winSize.height - 64.f });
+        auto* pill = createSpritePanel("pts_badge.png"_spr, 136.f, 40.f, { 10, 15, 28 }, { 56, 189, 248 });
+        pill->setPosition({ 74.f, winSize.height - 64.f });
         pill->setZOrder(25);
         pill->setID("vectorgd-pts-badge");
-
-        if (auto* accent = createGradientStrip(2.5f, 28.f, { 34, 211, 238, 255 }, { 168, 85, 247, 255 }, { 0.f, -1.f })) {
-            accent->setPosition({ 4.5f, 19.f });
-            pill->addChild(accent);
-        }
 
         auto* tagLbl = CCLabelBMFont::create("VECTOR.GD", "bigFont.fnt");
         tagLbl->setScale(0.22f);
         tagLbl->setColor({ 148, 163, 184 });
-        tagLbl->setPosition({ 66.f, 29.f });
+        tagLbl->setPosition({ 70.f, 30.5f });
         pill->addChild(tagLbl);
 
         auto* ptsLbl = CCLabelBMFont::create("Loading pts...", "bigFont.fnt");
         ptsLbl->setScale(0.32f);
-        ptsLbl->setColor({ 56, 189, 248 });
-        ptsLbl->setPosition({ 66.f, 17.5f });
+        ptsLbl->setColor({ 103, 232, 249 });
+        ptsLbl->setPosition({ 70.f, 18.5f });
         pill->addChild(ptsLbl);
 
         auto* subLbl = CCLabelBMFont::create("Checking...", "chatFont.fnt");
         subLbl->setScale(0.46f);
         subLbl->setColor({ 203, 213, 225 });
-        subLbl->setPosition({ 66.f, 7.5f });
+        subLbl->setPosition({ 70.f, 8.f });
         pill->addChild(subLbl);
 
         this->addChild(pill);
@@ -1764,7 +1813,7 @@ class $modify(VectorLevelInfoLayer, LevelInfoLayer) {
         if (!token.empty()) {
             req.header("Authorization", fmt::format("Bearer {}", token));
         }
-        req.userAgent("VectorGD-Geode/1.4.0");
+        req.userAgent("VectorGD-Geode/1.5.0");
         req.timeout(std::chrono::seconds(12));
 
         WeakRef<CCLabelBMFont> ptsRef(ptsLbl);
