@@ -1,4 +1,5 @@
 #include <Geode/Geode.hpp>
+#include <Geode/modify/LevelInfoLayer.hpp>
 #include <Geode/modify/MenuLayer.hpp>
 #include <Geode/modify/PlayLayer.hpp>
 #include <Geode/ui/BasedButtonSprite.hpp>
@@ -19,6 +20,8 @@
 #include <iomanip>
 #include <sstream>
 #include <string>
+#include <unordered_map>
+#include <unordered_set>
 #include <vector>
 
 using namespace geode::prelude;
@@ -58,8 +61,18 @@ namespace {
         int dailyStreak = 0;
     };
 
+    struct LevelPreviewCacheEntry {
+        std::string label;
+        std::string subLabel;
+        bool alreadyCompleted = false;
+        bool isChallenge = false;
+    };
+
     // Accessed strictly on the Cocos2d main thread
     ActiveChallengeState g_challenge;
+    std::unordered_set<int> g_trackedChallengeIds;
+    std::unordered_map<int, LevelPreviewCacheEntry> g_levelPreviewCache;
+    bool g_initialSyncRequested = false;
 
     std::string truncateDisplay(std::string const& s, size_t maxLen) {
         if (s.size() <= maxLen) return s;
@@ -229,7 +242,7 @@ namespace {
 
         web::WebRequest req;
         req.header("Authorization", fmt::format("Bearer {}", token));
-        req.userAgent("VectorGD-Geode/1.2.1");
+        req.userAgent("VectorGD-Geode/1.3.0");
         req.timeout(std::chrono::seconds(15));
 
         std::string endpoint = fmt::format("{}/api/geode/roulette", getServerUrl());
@@ -241,6 +254,7 @@ namespace {
                 std::string msg = "Challenge check failed";
                 ActiveChallengeState parsed;
                 parsed.selectedPresetIdx = g_challenge.selectedPresetIdx;
+                std::vector<int> parsedTrackedIds;
 
                 if (auto jsonRes = res.json(); jsonRes.isOk()) {
                     auto obj = jsonRes.unwrap();
@@ -261,6 +275,13 @@ namespace {
                         parsed.dailyDifficulty = obj["dailyDifficulty"].asString().unwrapOr("");
                         parsed.dailyCompleted = obj["dailyCompleted"].asBool().unwrapOr(false);
                         parsed.dailyStreak = static_cast<int>(obj["dailyStreak"].asInt().unwrapOr(0));
+
+                        if (auto arrRes = obj["trackedChallengeIds"].asArray(); arrRes.isOk()) {
+                            for (auto const& el : arrRes.unwrap()) {
+                                int cid = static_cast<int>(el.asInt().unwrapOr(0));
+                                if (cid > 0) parsedTrackedIds.push_back(cid);
+                            }
+                        }
                         msg = "Challenges updated";
                     } else {
                         msg = obj["modError"].asString().unwrapOr(
@@ -271,15 +292,82 @@ namespace {
                     msg = fmt::format("HTTP {}", res.code());
                 }
 
-                geode::queueInMainThread([ok, msg, parsed, onDone]() {
+                geode::queueInMainThread([ok, msg, parsed, parsedTrackedIds, onDone]() {
                     if (ok) {
                         int keepPreset = g_challenge.selectedPresetIdx;
                         g_challenge = parsed;
                         g_challenge.selectedPresetIdx = keepPreset;
+                        if (!parsedTrackedIds.empty()) {
+                            g_trackedChallengeIds.clear();
+                            for (int cid : parsedTrackedIds) {
+                                g_trackedChallengeIds.insert(cid);
+                            }
+                        }
                     }
                     if (onDone) {
                         onDone(ok, msg);
                     }
+                });
+            }
+        );
+    }
+
+    void sendChallengeLiveSync(
+        int levelId,
+        std::string const& name,
+        std::string const& creator,
+        int bestPct,
+        int attemptsDelta,
+        bool completed,
+        std::function<void(bool, std::string)> onDone = nullptr
+    ) {
+        std::string token = getAuthToken();
+        if (token.empty() || levelId <= 0) return;
+
+        auto payload = matjson::makeObject({
+            { "gdLevelId", levelId },
+            { "name", name },
+            { "creator", creator },
+            { "bestPercent", bestPct },
+            { "attemptsDelta", attemptsDelta },
+            { "completed", completed },
+        });
+
+        web::WebRequest req;
+        req.header("Content-Type", "application/json");
+        req.header("Authorization", fmt::format("Bearer {}", token));
+        req.userAgent("VectorGD-Geode/1.3.0");
+        req.timeout(std::chrono::seconds(15));
+        req.bodyJSON(payload);
+
+        std::string endpoint = fmt::format("{}/api/geode/challenge", getServerUrl());
+
+        async::spawn(
+            req.post(endpoint),
+            [levelId, completed, onDone](web::WebResponse res) {
+                bool ok = false;
+                std::string msg = "Challenge sync failed";
+                if (auto jsonRes = res.json(); jsonRes.isOk()) {
+                    auto obj = jsonRes.unwrap();
+                    if (res.ok() && obj["ok"].asBool().unwrapOr(false)) {
+                        ok = true;
+                        int pts = static_cast<int>(obj["challengerPoints"].asInt().unwrapOr(0));
+                        std::string nm = obj["name"].asString().unwrapOr("Challenge");
+                        msg = completed
+                            ? fmt::format("Challenge Cleared: {} ({} CL pts)", nm, pts)
+                            : fmt::format("Challenge synced ({} CL pts)", pts);
+                    } else {
+                        msg = obj["modError"].asString().unwrapOr(fmt::format("HTTP {}", res.code()));
+                    }
+                } else if (!res.ok()) {
+                    msg = fmt::format("HTTP {}", res.code());
+                }
+
+                geode::queueInMainThread([ok, msg, levelId, completed, onDone]() {
+                    if (ok && completed) {
+                        g_levelPreviewCache.erase(levelId);
+                    }
+                    if (onDone) onDone(ok, msg);
                 });
             }
         );
@@ -1109,7 +1197,7 @@ protected:
         titleLbl->setColor({ 248, 250, 252 });
         m_mainLayer->addChildAtPosition(titleLbl, Anchor::Top, ccp(-96, -22));
 
-        auto* verLbl = CCLabelBMFont::create("v1.2.1", "bigFont.fnt");
+        auto* verLbl = CCLabelBMFont::create("v1.3", "bigFont.fnt");
         verLbl->setScale(0.32f);
         verLbl->setColor({ 56, 189, 248 });
         m_mainLayer->addChildAtPosition(verLbl, Anchor::Top, ccp(-20, -22));
@@ -1424,6 +1512,145 @@ class $modify(VectorMenuLayer, MenuLayer) {
             bottomMenu->updateLayout();
         }
 
+        if (!g_initialSyncRequested && !getAuthToken().empty()) {
+            g_initialSyncRequested = true;
+            fetchActiveChallenge();
+        }
+
+        return true;
+    }
+};
+
+class $modify(VectorLevelInfoLayer, LevelInfoLayer) {
+    bool init(GJGameLevel* level, bool challenge) {
+        if (!LevelInfoLayer::init(level, challenge)) return false;
+
+        int lvlId = level ? level->m_levelID.value() : 0;
+        bool isDemon = isTrackableDemon(level);
+        bool isTrackedCl = lvlId > 0 && g_trackedChallengeIds.count(lvlId) > 0;
+
+        if ((!isDemon && !isTrackedCl) || !Mod::get()->getSettingValue<bool>("show-level-pts-badge")) {
+            return true;
+        }
+
+        auto winSize = CCDirector::sharedDirector()->getWinSize();
+        auto* pill = createGlassBox(122.f, 36.f, { 12, 16, 28 }, { 59, 130, 246 }, 235, 160);
+        pill->setPosition({ 68.f, winSize.height - 64.f });
+        pill->setZOrder(25);
+        pill->setID("vectorgd-pts-badge");
+
+        auto* tagLbl = CCLabelBMFont::create("VECTOR.GD", "bigFont.fnt");
+        tagLbl->setScale(0.22f);
+        tagLbl->setColor({ 148, 163, 184 });
+        tagLbl->setPosition({ 61.f, 27.5f });
+        pill->addChild(tagLbl);
+
+        auto* ptsLbl = CCLabelBMFont::create("Loading pts...", "bigFont.fnt");
+        ptsLbl->setScale(0.32f);
+        ptsLbl->setColor({ 56, 189, 248 });
+        ptsLbl->setPosition({ 61.f, 16.5f });
+        pill->addChild(ptsLbl);
+
+        auto* subLbl = CCLabelBMFont::create("Checking...", "chatFont.fnt");
+        subLbl->setScale(0.46f);
+        subLbl->setColor({ 203, 213, 225 });
+        subLbl->setPosition({ 61.f, 7.f });
+        pill->addChild(subLbl);
+
+        this->addChild(pill);
+
+        auto applyBadgeText = [ptsLbl, subLbl](LevelPreviewCacheEntry const& entry) {
+            if (!ptsLbl || !subLbl) return;
+            ptsLbl->setString(truncateDisplay(entry.label, 18).c_str());
+            float maxW = 108.f;
+            float curW = ptsLbl->getScaledContentSize().width;
+            if (curW > maxW && curW > 0.f) {
+                ptsLbl->setScale(ptsLbl->getScale() * (maxW / curW));
+            }
+            if (entry.alreadyCompleted) {
+                ptsLbl->setColor({ 52, 211, 153 });
+            } else if (entry.isChallenge) {
+                ptsLbl->setColor({ 244, 114, 182 });
+            } else {
+                ptsLbl->setColor({ 56, 189, 248 });
+            }
+            subLbl->setString(truncateDisplay(entry.subLabel, 24).c_str());
+        };
+
+        auto cacheIt = g_levelPreviewCache.find(lvlId);
+        if (cacheIt != g_levelPreviewCache.end()) {
+            applyBadgeText(cacheIt->second);
+            return true;
+        }
+
+        std::string diff = isDemon ? demonDifficultyToString(level->m_demonDifficulty) : "Challenge";
+        std::string endpoint = fmt::format(
+            "{}/api/geode/level-preview?levelId={}&difficulty={}",
+            getServerUrl(),
+            lvlId,
+            diff
+        );
+        // Replace spaces in difficulty query
+        for (size_t pos = endpoint.find(' '); pos != std::string::npos; pos = endpoint.find(' ', pos)) {
+            endpoint.replace(pos, 1, "%20");
+        }
+
+        web::WebRequest req;
+        std::string token = getAuthToken();
+        if (!token.empty()) {
+            req.header("Authorization", fmt::format("Bearer {}", token));
+        }
+        req.userAgent("VectorGD-Geode/1.3.0");
+        req.timeout(std::chrono::seconds(12));
+
+        WeakRef<CCLabelBMFont> ptsRef(ptsLbl);
+        WeakRef<CCLabelBMFont> subRef(subLbl);
+
+        async::spawn(
+            req.get(endpoint),
+            [lvlId, ptsRef, subRef](web::WebResponse res) {
+                LevelPreviewCacheEntry entry;
+                bool ok = false;
+                if (auto jsonRes = res.json(); jsonRes.isOk()) {
+                    auto obj = jsonRes.unwrap();
+                    if (res.ok() && obj["ok"].asBool().unwrapOr(false)) {
+                        ok = true;
+                        entry.label = obj["label"].asString().unwrapOr("Tier ?");
+                        entry.subLabel = obj["subLabel"].asString().unwrapOr("VECTOR.GD");
+                        entry.alreadyCompleted = obj["alreadyCompleted"].asBool().unwrapOr(false);
+                        entry.isChallenge = (obj["kind"].asString().unwrapOr("") == "challenge");
+                    }
+                }
+
+                geode::queueInMainThread([ok, lvlId, entry, ptsRef, subRef]() {
+                    if (!ok) {
+                        if (auto p = ptsRef.lock()) p->setString("PTS n/a");
+                        if (auto s = subRef.lock()) s->setString("Offline");
+                        return;
+                    }
+                    g_levelPreviewCache[lvlId] = entry;
+                    if (auto p = ptsRef.lock()) {
+                        p->setString(truncateDisplay(entry.label, 18).c_str());
+                        float maxW = 108.f;
+                        float curW = p->getScaledContentSize().width;
+                        if (curW > maxW && curW > 0.f) {
+                            p->setScale(p->getScale() * (maxW / curW));
+                        }
+                        if (entry.alreadyCompleted) {
+                            p->setColor({ 52, 211, 153 });
+                        } else if (entry.isChallenge) {
+                            p->setColor({ 244, 114, 182 });
+                        } else {
+                            p->setColor({ 56, 189, 248 });
+                        }
+                    }
+                    if (auto s = subRef.lock()) {
+                        s->setString(truncateDisplay(entry.subLabel, 24).c_str());
+                    }
+                });
+            }
+        );
+
         return true;
     }
 };
@@ -1437,6 +1664,7 @@ struct RunRecord {
 class $modify(VectorPlayLayer, PlayLayer) {
     struct Fields {
         bool active = false;
+        bool isUnratedChallenge = false;
         int levelId = 0;
         std::string levelName;
         std::string creatorName;
@@ -1517,6 +1745,39 @@ class $modify(VectorPlayLayer, PlayLayer) {
             return;
         }
 
+        if (f->isUnratedChallenge) {
+            int lvlId = f->levelId;
+            std::string lvlName = f->levelName;
+            std::string creator = f->creatorName;
+            int bestPct = f->bestNormalPercent;
+            int att = std::max(0, f->attemptsDelta);
+            bool realClear = isCompletion && !m_isPracticeMode && f->attemptStartPct == 0 && bestPct >= 100;
+
+            f->attemptsDelta = 0;
+            f->normalDeaths.fill(0);
+            f->practiceDeaths.fill(0);
+            f->runs.clear();
+
+            sendChallengeLiveSync(lvlId, lvlName, creator, bestPct, att, realClear, [realClear](bool ok, std::string msg) {
+                if (realClear) {
+                    Notification::create(
+                        ok ? msg : fmt::format("Challenge sync: {}", msg),
+                        ok ? NotificationIcon::Success : NotificationIcon::Warning,
+                        2.8f
+                    )->show();
+                }
+            });
+            return;
+        }
+
+        if (isCompletion && !m_isPracticeMode && f->bestNormalPercent >= 100) {
+            g_levelPreviewCache.erase(f->levelId);
+        }
+
+        if (!isCompletion && !hasDeaths && f->runs.empty() && f->attemptsDelta <= 0) {
+            return;
+        }
+
         auto normalDeathsArr = matjson::Value::array();
         for (int v : f->normalDeaths) normalDeathsArr.push(v);
 
@@ -1578,6 +1839,11 @@ class $modify(VectorPlayLayer, PlayLayer) {
             (g_challenge.hasRoulette && lvlId == g_challenge.rouletteLevelId) ||
             (g_challenge.dailyLevelId > 0 && lvlId == g_challenge.dailyLevelId)
         );
+        bool isTrackedUnratedChallenge = !isTrackableDemon(level)
+            && lvlId > 0
+            && g_trackedChallengeIds.count(lvlId) > 0
+            && !getAuthToken().empty()
+            && Mod::get()->getSettingValue<bool>("auto-sync-challenges");
 
         if (
             (isTrackableDemon(level) || isChallengeLevel)
@@ -1586,10 +1852,21 @@ class $modify(VectorPlayLayer, PlayLayer) {
         ) {
             auto* f = m_fields.self();
             f->active = true;
+            f->isUnratedChallenge = false;
             f->levelId = lvlId;
             f->levelName = std::string(level->m_levelName);
             f->creatorName = std::string(level->m_creatorName);
             f->difficulty = demonDifficultyToString(level->m_demonDifficulty);
+            f->bestNormalPercent = std::clamp(level->m_normalPercent.value(), 0, 100);
+            f->bestPracticePercent = std::clamp(level->m_practicePercent, 0, 100);
+        } else if (isTrackedUnratedChallenge) {
+            auto* f = m_fields.self();
+            f->active = true;
+            f->isUnratedChallenge = true;
+            f->levelId = lvlId;
+            f->levelName = std::string(level->m_levelName);
+            f->creatorName = std::string(level->m_creatorName);
+            f->difficulty = "Challenge";
             f->bestNormalPercent = std::clamp(level->m_normalPercent.value(), 0, 100);
             f->bestPracticePercent = std::clamp(level->m_practicePercent, 0, 100);
         }

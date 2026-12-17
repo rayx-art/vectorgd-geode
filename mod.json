@@ -6,9 +6,9 @@
   },
   "id": "vectorgd.tracker",
   "name": "VectorGD Tracker",
-  "version": "v1.2.1",
+  "version": "v1.3.0",
   "developer": "VectorGD",
-  "description": "VECTOR.GD dark-glass HUD, live demon telemetry, in-game Demon Roulette (play, skip, new run) & Daily Demon",
+  "description": "VECTOR.GD dark-glass HUD, live demon & Challenge List tracker, in-game Demon Roulette, Daily Demon & Level PTS badge",
   "dependencies": {
     "geode.node-ids": ">=v1.22.0"
   },
@@ -23,6 +23,18 @@
       "type": "bool",
       "name": "Auto-sync Live sessions",
       "description": "Automatically send demon attempts, deaths and best runs after completing or quitting a level.",
+      "default": true
+    },
+    "auto-sync-challenges": {
+      "type": "bool",
+      "name": "Auto-sync Unrated Challenges",
+      "description": "Automatically track attempts and completions on Challenge List / tracked challenges into your CHALLENGER profile.",
+      "default": true
+    },
+    "show-level-pts-badge": {
+      "type": "bool",
+      "name": "Show PTS badge on level page",
+      "description": "Display a compact VECTOR.GD overlay showing how many rating points you will earn for beating the level.",
       "default": true
     },
     "auto-roulette-submit": {
