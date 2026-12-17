@@ -12,6 +12,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cctype>
 #include <chrono>
 #include <ctime>
 #include <functional>
@@ -92,6 +93,18 @@ namespace {
         return level != nullptr && level->m_levelID.value() > 0 && level->m_demon.value() > 0;
     }
 
+    std::string sanitizePairCode(std::string const& raw) {
+        std::string out;
+        out.reserve(raw.size());
+        for (unsigned char ch : raw) {
+            if (std::isalnum(ch) || ch == '-') {
+                out.push_back(static_cast<char>(std::toupper(ch)));
+                if (out.size() >= 16) break;
+            }
+        }
+        return out;
+    }
+
     void sendSyncBatch(
         matjson::Value levelsArray,
         std::function<void(bool, std::string)> onDone = nullptr
@@ -137,7 +150,9 @@ namespace {
                         message = fmt::format("Synced {} levels ({} pts, {})", processed, pts, rank);
                         log::info("VectorGD {}", message);
                     } else {
-                        message = obj["error"].asString().unwrapOr(fmt::format("HTTP {}", res.code()));
+                        message = obj["modError"].asString().unwrapOr(
+                            obj["error"].asString().unwrapOr(fmt::format("HTTP {}", res.code()))
+                        );
                         log::warn("VectorGD sync error: {}", message);
                     }
                 } else if (!res.ok()) {
@@ -237,9 +252,10 @@ protected:
     void onConnectClicked(CCObject*) {
         if (m_busy) return;
 
-        std::string code = m_codeInput ? std::string(m_codeInput->getString()) : "";
-        while (!code.empty() && code.back() == ' ') code.pop_back();
-        while (!code.empty() && code.front() == ' ') code.erase(code.begin());
+        std::string code = sanitizePairCode(m_codeInput ? std::string(m_codeInput->getString()) : "");
+        if (m_codeInput && !code.empty()) {
+            m_codeInput->setString(code);
+        }
 
         if (code.size() < 4) {
             FLAlertLayer::create(
@@ -277,6 +293,9 @@ protected:
 
         WeakRef<VectorPopup> self(this);
         std::string serverUrl = getServerUrl();
+
+        // Clear any stale legacy cached Argon token before requesting fresh auth
+        argon::clearToken(account);
 
         async::spawn(
             argon::startAuth(account),
@@ -331,7 +350,9 @@ protected:
                                     ok = true;
                                 }
                             } else {
-                                errOut = obj["error"].asString().unwrapOr(errOut);
+                                errOut = obj["modError"].asString().unwrapOr(
+                                    obj["error"].asString().unwrapOr(errOut)
+                                );
                             }
                         }
 
@@ -431,11 +452,32 @@ protected:
             m_mainLayer->addChildAtPosition(m_urlLabel, Anchor::Top, ccp(0, -68));
         }
 
-        m_codeInput = TextInput::create(220.f, "Pair Code", "bigFont.fnt");
-        m_codeInput->setCommonFilter(CommonFilter::ID);
+        m_codeInput = TextInput::create(200.f, "Pair Code", "bigFont.fnt");
+        m_codeInput->setFilter("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-");
         m_codeInput->setMaxCharCount(16);
         m_codeInput->setLabel("Enter 8-char code from Settings");
-        m_mainLayer->addChildAtPosition(m_codeInput, Anchor::Center, ccp(0, 6));
+        m_mainLayer->addChildAtPosition(m_codeInput, Anchor::Center, ccp(-38, 6));
+
+        auto pasteMenu = CCMenu::create();
+        pasteMenu->setContentSize({ 80.f, 34.f });
+        auto pasteBtn = CCMenuItemExt::createSpriteExtra(
+            ButtonSprite::create("Paste", "goldFont.fnt", "GJ_button_04.png", 0.72f),
+            [this](CCObject*) {
+                std::string clip = sanitizePairCode(geode::utils::clipboard::read());
+                if (clip.empty()) {
+                    Notification::create("Clipboard has no code", NotificationIcon::Warning, 2.0f)->show();
+                    return;
+                }
+                if (m_codeInput) {
+                    m_codeInput->setString(clip);
+                }
+                Notification::create(fmt::format("Pasted: {}", clip), NotificationIcon::Info, 1.8f)->show();
+            }
+        );
+        pasteMenu->addChild(pasteBtn);
+        pasteMenu->setLayout(RowLayout::create());
+        pasteMenu->updateLayout();
+        m_mainLayer->addChildAtPosition(pasteMenu, Anchor::Center, ccp(108, 6));
 
         auto hint = CCLabelBMFont::create(
             "Site -> Settings -> Generate Code -> Connect",
