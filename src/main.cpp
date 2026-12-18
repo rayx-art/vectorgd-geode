@@ -285,7 +285,7 @@ namespace {
         web::WebRequest req;
         req.header("Authorization", fmt::format("Bearer {}", token));
         req.userAgent("VectorGD-Geode/1.7.0");
-        req.timeout(std::chrono::seconds(15));
+        req.timeout(asp::Duration::fromSecs(15));
 
         std::string endpoint = fmt::format("{}/api/geode/roulette", getServerUrl());
 
@@ -379,7 +379,7 @@ namespace {
         req.header("Content-Type", "application/json");
         req.header("Authorization", fmt::format("Bearer {}", token));
         req.userAgent("VectorGD-Geode/1.7.0");
-        req.timeout(std::chrono::seconds(15));
+        req.timeout(asp::Duration::fromSecs(15));
         req.bodyJSON(payload);
 
         std::string endpoint = fmt::format("{}/api/geode/challenge", getServerUrl());
@@ -439,7 +439,7 @@ namespace {
         req.header("Content-Type", "application/json");
         req.header("Authorization", fmt::format("Bearer {}", token));
         req.userAgent("VectorGD-Geode/1.7.0");
-        req.timeout(std::chrono::seconds(20));
+        req.timeout(asp::Duration::fromSecs(20));
         req.bodyJSON(payload);
 
         std::string endpoint = fmt::format("{}/api/geode/roulette", getServerUrl());
@@ -525,7 +525,7 @@ namespace {
         req.header("Content-Type", "application/json");
         req.header("Authorization", fmt::format("Bearer {}", token));
         req.userAgent("VectorGD-Geode/1.7.0");
-        req.timeout(std::chrono::seconds(15));
+        req.timeout(asp::Duration::fromSecs(15));
         req.bodyJSON(payload);
 
         std::string endpoint = fmt::format("{}/api/geode/roulette", getServerUrl());
@@ -617,7 +617,7 @@ namespace {
         req.header("Content-Type", "application/json");
         req.header("Authorization", fmt::format("Bearer {}", token));
         req.userAgent("VectorGD-Geode/1.7.0");
-        req.timeout(std::chrono::seconds(20));
+        req.timeout(asp::Duration::fromSecs(20));
         req.bodyJSON(payload);
 
         std::string endpoint = fmt::format("{}/api/geode/sync", getServerUrl());
@@ -954,7 +954,7 @@ protected:
         web::WebRequest req;
         req.header("Content-Type", "application/json");
         req.userAgent("VectorGD-Geode/1.7.0");
-        req.timeout(std::chrono::seconds(15));
+        req.timeout(asp::Duration::fromSecs(15));
         req.bodyJSON(body);
 
         async::spawn(
@@ -1809,7 +1809,7 @@ class $modify(VectorLevelInfoLayer, LevelInfoLayer) {
             req.header("Authorization", fmt::format("Bearer {}", token));
         }
         req.userAgent("VectorGD-Geode/1.7.0");
-        req.timeout(std::chrono::seconds(12));
+        req.timeout(asp::Duration::fromSecs(12));
 
         WeakRef<CCLabelBMFont> ptsRef(ptsLbl);
         WeakRef<CCLabelBMFont> subRef(subLbl);
@@ -2039,8 +2039,8 @@ class $modify(VectorPlayLayer, PlayLayer) {
         });
     }
 
-    bool init(GJGameLevel* level, bool useReplay, bool dontCreateObjects) {
-        if (!PlayLayer::init(level, useReplay, dontCreateObjects)) return false;
+    bool init(GJGameLevel* level, bool dontCreateObjects) {
+        if (!PlayLayer::init(level, dontCreateObjects)) return false;
 
         int lvlId = level ? level->m_levelID.value() : 0;
         bool isChallengeLevel = lvlId > 0 && (
