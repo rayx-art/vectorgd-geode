@@ -217,22 +217,6 @@ namespace {
         return root;
     }
 
-    CCLayerGradient* createGradientStrip(
-        float w,
-        float h,
-        ccColor4B fromColor,
-        ccColor4B toColor,
-        CCPoint dir = { 1.f, 0.f }
-    ) {
-        auto* strip = CCLayerGradient::create(fromColor, toColor, dir);
-        if (strip) {
-            strip->ignoreAnchorPointForPosition(false);
-            strip->setAnchorPoint({ 0.5f, 0.5f });
-            strip->setContentSize({ w, h });
-        }
-        return strip;
-    }
-
     CCNode* createSpritePanel(
         std::string const& sprName,
         float w,
@@ -287,34 +271,6 @@ namespace {
         return CCMenuItemExt::createSpriteExtra(container, std::move(cb));
     }
 
-    CCMenuItemSpriteExtra* createVectorButton(
-        std::string const& text,
-        float w,
-        float h,
-        ccColor3B fillColor,
-        ccColor3B borderColor,
-        ccColor3B textColor,
-        std::function<void(CCObject*)> cb,
-        GLubyte fillAlpha = 242,
-        GLubyte borderAlpha = 195
-    ) {
-        auto* container = createSleekPanel(w, h, fillColor, borderColor, fillAlpha, borderAlpha, false);
-        container->setAnchorPoint({ 0.f, 0.f });
-        if (auto* lbl = CCLabelBMFont::create(text.c_str(), "bigFont.fnt")) {
-            lbl->setScale(0.35f);
-            float maxW = std::max(20.f, w - 12.f);
-            float curW = lbl->getScaledContentSize().width;
-            if (curW > maxW && curW > 0.f) {
-                lbl->setScale(lbl->getScale() * (maxW / curW));
-            }
-            lbl->setColor(textColor);
-            lbl->setAnchorPoint({ 0.5f, 0.5f });
-            lbl->setPosition({ w / 2.f, h / 2.f + 0.5f });
-            container->addChild(lbl);
-        }
-        return CCMenuItemExt::createSpriteExtra(container, std::move(cb));
-    }
-
     void fetchActiveChallenge(std::function<void(bool, std::string)> onDone = nullptr) {
         std::string token = getAuthToken();
         if (token.empty()) {
@@ -328,7 +284,7 @@ namespace {
 
         web::WebRequest req;
         req.header("Authorization", fmt::format("Bearer {}", token));
-        req.userAgent("VectorGD-Geode/1.5.1");
+        req.userAgent("VectorGD-Geode/1.6.0");
         req.timeout(std::chrono::seconds(15));
 
         std::string endpoint = fmt::format("{}/api/geode/roulette", getServerUrl());
@@ -422,7 +378,7 @@ namespace {
         web::WebRequest req;
         req.header("Content-Type", "application/json");
         req.header("Authorization", fmt::format("Bearer {}", token));
-        req.userAgent("VectorGD-Geode/1.5.1");
+        req.userAgent("VectorGD-Geode/1.6.0");
         req.timeout(std::chrono::seconds(15));
         req.bodyJSON(payload);
 
@@ -482,7 +438,7 @@ namespace {
         web::WebRequest req;
         req.header("Content-Type", "application/json");
         req.header("Authorization", fmt::format("Bearer {}", token));
-        req.userAgent("VectorGD-Geode/1.5.1");
+        req.userAgent("VectorGD-Geode/1.6.0");
         req.timeout(std::chrono::seconds(20));
         req.bodyJSON(payload);
 
@@ -568,7 +524,7 @@ namespace {
         web::WebRequest req;
         req.header("Content-Type", "application/json");
         req.header("Authorization", fmt::format("Bearer {}", token));
-        req.userAgent("VectorGD-Geode/1.5.1");
+        req.userAgent("VectorGD-Geode/1.6.0");
         req.timeout(std::chrono::seconds(15));
         req.bodyJSON(payload);
 
@@ -660,7 +616,7 @@ namespace {
         web::WebRequest req;
         req.header("Content-Type", "application/json");
         req.header("Authorization", fmt::format("Bearer {}", token));
-        req.userAgent("VectorGD-Geode/1.5.1");
+        req.userAgent("VectorGD-Geode/1.6.0");
         req.timeout(std::chrono::seconds(20));
         req.bodyJSON(payload);
 
@@ -996,7 +952,7 @@ protected:
 
         web::WebRequest req;
         req.header("Content-Type", "application/json");
-        req.userAgent("VectorGD-Geode/1.5.1");
+        req.userAgent("VectorGD-Geode/1.6.0");
         req.timeout(std::chrono::seconds(15));
         req.bodyJSON(body);
 
@@ -1362,7 +1318,7 @@ protected:
 
         float verX = gdX + titleGd->getScaledContentSize().width + 26.f;
         auto* verBadge = createSpritePanel("pill_ver.png"_spr, 40.f, 16.f, { 12, 44, 76 }, { 56, 189, 248 });
-        if (auto* verLbl = CCLabelBMFont::create("v1.5", "bigFont.fnt")) {
+        if (auto* verLbl = CCLabelBMFont::create("v1.6", "bigFont.fnt")) {
             verLbl->setScale(0.26f);
             verLbl->setColor({ 165, 243, 252 });
             verLbl->setPosition({ 20.f, 8.5f });
@@ -1851,7 +1807,7 @@ class $modify(VectorLevelInfoLayer, LevelInfoLayer) {
         if (!token.empty()) {
             req.header("Authorization", fmt::format("Bearer {}", token));
         }
-        req.userAgent("VectorGD-Geode/1.5.1");
+        req.userAgent("VectorGD-Geode/1.6.0");
         req.timeout(std::chrono::seconds(12));
 
         WeakRef<CCLabelBMFont> ptsRef(ptsLbl);

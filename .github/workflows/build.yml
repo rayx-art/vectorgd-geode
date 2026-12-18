@@ -7,59 +7,73 @@ on:
 
 permissions:
   contents: write
+  actions: write
 
 jobs:
-  build-win:
-    runs-on: windows-latest
+  build:
+    name: Build (${{ matrix.config.target }})
+    runs-on: ${{ matrix.config.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        config:
+          - target: Win64
+            os: windows-latest
+          - target: Android64
+            os: ubuntu-latest
+          - target: Android32
+            os: ubuntu-latest
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Build Geode Mod (Win64)
-        id: build
+      - name: Build Geode Mod (${{ matrix.config.target }})
         uses: geode-sdk/build-geode-mod@main
         with:
-          target: Win64
+          target: ${{ matrix.config.target }}
           sdk: given
           path: ./
+          combine: true
+
+  release:
+    name: Combine & Publish Release
+    needs: [build]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Combine platform builds into unified .geode
+        id: combine
+        uses: geode-sdk/build-geode-mod/combine@main
 
       - name: Prepare release asset
         id: prep
-        shell: pwsh
+        shell: bash
         run: |
-          $mod = Get-Content mod.json -Raw | ConvertFrom-Json
-          $tag = [string]$mod.version
-          if (-not $tag.StartsWith("v")) { $tag = "v$tag" }
-          $outPath = "${{ steps.build.outputs.build-output }}"
-          $geodeFile = $null
-          if ($outPath -and (Test-Path -Path $outPath -PathType Leaf)) {
-            $geodeFile = Get-Item -Path $outPath
-          } elseif ($outPath -and (Test-Path -Path $outPath -PathType Container)) {
-            $geodeFile = Get-ChildItem -Path $outPath -Filter "*.geode" -File -Recurse | Select-Object -First 1
-          }
-          if (-not $geodeFile) {
-            $geodeFile = Get-ChildItem -Path "." -Filter "*.geode" -File -Recurse | Select-Object -First 1
-          }
-          if (-not $geodeFile) {
-            Write-Error "No .geode file found (build-output='$outPath')."
+          set -euo pipefail
+          TAG=$(jq -r '.version' mod.json)
+          if [[ "$TAG" != v* ]]; then
+            TAG="v$TAG"
+          fi
+          OUT_DIR="${{ steps.combine.outputs.build-output }}"
+          GEODE_FILE=$(find "$OUT_DIR" -maxdepth 2 -type f -name "*.geode" | head -n 1 || true)
+          if [ -z "$GEODE_FILE" ] || [ ! -f "$GEODE_FILE" ]; then
+            echo "No combined .geode file found inside '$OUT_DIR'" >&2
             exit 1
-          }
-          Remove-Item -Recurse -Force dist -ErrorAction SilentlyContinue
-          New-Item -ItemType Directory -Force -Path dist | Out-Null
-          Copy-Item -Path $geodeFile.FullName -Destination "dist/vectorgd.tracker.geode" -Force
-          if (-not (Test-Path -Path "dist/vectorgd.tracker.geode" -PathType Leaf)) {
-            Write-Error "Failed to prepare dist/vectorgd.tracker.geode as a file."
-            exit 1
-          }
-          $sizeBytes = (Get-Item "dist/vectorgd.tracker.geode").Length
-          "tag=$tag" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
-          Write-Output "Prepared dist/vectorgd.tracker.geode ($sizeBytes bytes) from $($geodeFile.FullName) for $tag"
+          fi
+          rm -rf dist
+          mkdir -p dist
+          cp "$GEODE_FILE" dist/vectorgd.tracker.geode
+          SIZE_BYTES=$(stat -c%s dist/vectorgd.tracker.geode)
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          echo "Prepared dist/vectorgd.tracker.geode ($SIZE_BYTES bytes) from $GEODE_FILE for $TAG"
 
-      - name: Upload .geode artifact
+      - name: Upload unified .geode artifact
         uses: actions/upload-artifact@v4
         with:
-          name: vectorgd-tracker-win64
-          path: ${{ steps.build.outputs.build-output }}
+          name: vectorgd-tracker-multiplatform
+          path: dist/vectorgd.tracker.geode
 
       - name: Publish GitHub Release
         uses: softprops/action-gh-release@v2
@@ -71,8 +85,8 @@ jobs:
           fail_on_unmatched_files: true
           make_latest: true
           body: |
-            ### VectorGD Tracker ${{ steps.prep.outputs.tag }} (Windows x64 · GD 2.2081 · Geode 5.11.2+)
+            ### VectorGD Tracker ${{ steps.prep.outputs.tag }} (Win64 · Android64 · Android32 · GD 2.2081 · Geode 5.11.2+)
 
-            1. Download `vectorgd.tracker.geode` below.
-            2. Copy it into your Geometry Dash `geode/mods` folder (or open via Geode).
+            1. Install directly from the **Geode Index** or download `vectorgd.tracker.geode` below.
+            2. Copy it into your Geometry Dash `geode/mods` folder (or open via Geode on PC/Android).
             3. Launch Geometry Dash, open **VECTOR.GD** -> **Account & Sync**, paste the 8-character code from [vectorgd.vercel.app/settings](https://vectorgd.vercel.app/settings), and click **Connect**.

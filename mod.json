@@ -6,9 +6,24 @@
   },
   "id": "vectorgd.tracker",
   "name": "VectorGD Tracker",
-  "version": "v1.5.1",
+  "version": "v1.6.0",
   "developer": "VectorGD",
-  "description": "VECTOR.GD 4x UHD glassmorphic gradient HUD, live demon & Challenge List tracker, in-game Demon Roulette, Daily Demon & Level PTS badge",
+  "description": "Live Demon & Challenge List tracker, in-game Demon Roulette, Daily Demon, and Level PTS badge for VECTOR.GD",
+  "links": {
+    "homepage": "https://vectorgd.vercel.app",
+    "source": "https://github.com/rayx-art/vectorgd-geode",
+    "community": "https://discord.gg/75S2MBxWmb"
+  },
+  "issues": {
+    "info": "Report bugs on GitHub Issues or in the VECTOR.GD Discord server (#bug-reports / #tickets).",
+    "url": "https://github.com/rayx-art/vectorgd-geode/issues"
+  },
+  "tags": [
+    "online",
+    "interface",
+    "utility",
+    "enhancement"
+  ],
   "resources": {
     "sprites": [
       "resources/*.png"
