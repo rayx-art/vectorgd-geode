@@ -8,7 +8,7 @@
 #include <Geode/ui/TextInput.hpp>
 #include <Geode/utils/async.hpp>
 #include <Geode/utils/web.hpp>
-#include <argon/argon.hpp>
+#include <dankmeme.argon/argon.hpp>
 #include <matjson.hpp>
 
 #include <algorithm>
@@ -284,7 +284,7 @@ namespace {
 
         web::WebRequest req;
         req.header("Authorization", fmt::format("Bearer {}", token));
-        req.userAgent("VectorGD-Geode/1.6.0");
+        req.userAgent("VectorGD-Geode/1.7.0");
         req.timeout(std::chrono::seconds(15));
 
         std::string endpoint = fmt::format("{}/api/geode/roulette", getServerUrl());
@@ -378,7 +378,7 @@ namespace {
         web::WebRequest req;
         req.header("Content-Type", "application/json");
         req.header("Authorization", fmt::format("Bearer {}", token));
-        req.userAgent("VectorGD-Geode/1.6.0");
+        req.userAgent("VectorGD-Geode/1.7.0");
         req.timeout(std::chrono::seconds(15));
         req.bodyJSON(payload);
 
@@ -438,7 +438,7 @@ namespace {
         web::WebRequest req;
         req.header("Content-Type", "application/json");
         req.header("Authorization", fmt::format("Bearer {}", token));
-        req.userAgent("VectorGD-Geode/1.6.0");
+        req.userAgent("VectorGD-Geode/1.7.0");
         req.timeout(std::chrono::seconds(20));
         req.bodyJSON(payload);
 
@@ -524,7 +524,7 @@ namespace {
         web::WebRequest req;
         req.header("Content-Type", "application/json");
         req.header("Authorization", fmt::format("Bearer {}", token));
-        req.userAgent("VectorGD-Geode/1.6.0");
+        req.userAgent("VectorGD-Geode/1.7.0");
         req.timeout(std::chrono::seconds(15));
         req.bodyJSON(payload);
 
@@ -616,7 +616,7 @@ namespace {
         web::WebRequest req;
         req.header("Content-Type", "application/json");
         req.header("Authorization", fmt::format("Bearer {}", token));
-        req.userAgent("VectorGD-Geode/1.6.0");
+        req.userAgent("VectorGD-Geode/1.7.0");
         req.timeout(std::chrono::seconds(20));
         req.bodyJSON(payload);
 
@@ -945,6 +945,7 @@ protected:
             { "gdUserId", account.userId },
             { "gdUsername", account.username },
             { "platform", getPlatformName() },
+            { "argonVersion", 2 },
         });
         if (!argonToken.empty()) {
             body["argonToken"] = argonToken;
@@ -952,7 +953,7 @@ protected:
 
         web::WebRequest req;
         req.header("Content-Type", "application/json");
-        req.userAgent("VectorGD-Geode/1.6.0");
+        req.userAgent("VectorGD-Geode/1.7.0");
         req.timeout(std::chrono::seconds(15));
         req.bodyJSON(body);
 
@@ -982,7 +983,7 @@ protected:
                 // If cached Argon token was rejected (401), clear it once and retry fresh auth
                 if (!ok && res.code() == 401 && !argonToken.empty() && allowArgonRetry) {
                     geode::queueInMainThread([self, code, account, serverUrl]() {
-                        argon::clearToken(account);
+                        argon::clearToken();
                         if (auto popup = self.lock()) {
                             if (popup->m_accStatusLbl) {
                                 popup->m_accStatusLbl->setString("Status: Refreshing Argon...");
@@ -990,7 +991,7 @@ protected:
                             }
                         }
                         async::spawn(
-                            argon::startAuth(account),
+                            argon::startAuth(),
                             [self, code, account, serverUrl](Result<std::string> retryRes) {
                                 std::string nextToken = retryRes.isOk()
                                     ? std::move(retryRes).unwrap()
@@ -1096,7 +1097,7 @@ protected:
         std::string serverUrl = getServerUrl();
 
         async::spawn(
-            argon::startAuth(account),
+            argon::startAuth(),
             [self, code, account, serverUrl](Result<std::string> argonRes) {
                 std::string argonToken;
                 if (argonRes.isOk()) {
@@ -1318,7 +1319,7 @@ protected:
 
         float verX = gdX + titleGd->getScaledContentSize().width + 26.f;
         auto* verBadge = createSpritePanel("pill_ver.png"_spr, 40.f, 16.f, { 12, 44, 76 }, { 56, 189, 248 });
-        if (auto* verLbl = CCLabelBMFont::create("v1.6", "bigFont.fnt")) {
+        if (auto* verLbl = CCLabelBMFont::create("v1.7", "bigFont.fnt")) {
             verLbl->setScale(0.26f);
             verLbl->setColor({ 165, 243, 252 });
             verLbl->setPosition({ 20.f, 8.5f });
@@ -1807,7 +1808,7 @@ class $modify(VectorLevelInfoLayer, LevelInfoLayer) {
         if (!token.empty()) {
             req.header("Authorization", fmt::format("Bearer {}", token));
         }
-        req.userAgent("VectorGD-Geode/1.6.0");
+        req.userAgent("VectorGD-Geode/1.7.0");
         req.timeout(std::chrono::seconds(12));
 
         WeakRef<CCLabelBMFont> ptsRef(ptsLbl);

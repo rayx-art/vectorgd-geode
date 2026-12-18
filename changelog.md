@@ -1,3 +1,8 @@
+# v1.7.0
+- Updated for **Geometry Dash 2.2091** and **Geode v6.1.0** (**Win64**, **Android64**, **Android32**).
+- Migrated account authentication to **Argon v2** (`dankmeme.argon` Geode dependency).
+- Note: Players on **GD 2.2081 (Geode v5)** remain supported via **v1.6.0**.
+
 # v1.6.0
 - Added multi-platform build support (**Win64**, **Android64**, and **Android32**) packaged into a unified `.geode` archive.
 - Added full Geode Index metadata (`about.md`, `changelog.md`, `LICENSE`, `links`, `issues`, and `tags` in `mod.json`).

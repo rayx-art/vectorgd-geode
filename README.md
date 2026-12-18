@@ -1,6 +1,8 @@
 # VectorGD Tracker (`vectorgd.tracker`)
 
-Official Geode companion mod for **[VECTOR.GD](https://vectorgd.vercel.app)** (`v1.6.0` · Geometry Dash `2.2081` · Geode `5.11.2+` · **Windows x64**, **Android 64-bit**, **Android 32-bit**).
+Official Geode companion mod for **[VECTOR.GD](https://vectorgd.vercel.app)** (`v1.7.0` · Geometry Dash `2.2091` · Geode `6.1.0+` · **Windows x64**, **Android 64-bit**, **Android 32-bit**).
+
+*(Используешь GD `2.2081` на Geode v5? Скачай релиз `v1.6.0` из [Releases](https://github.com/rayx-art/vectorgd-geode/releases/tag/v1.6.0).)*
 
 Официальный Geode-мод для платформы **[VECTOR.GD](https://vectorgd.vercel.app)** — аналитика скилла в Geometry Dash, ИИ-тренер, рейтинги слеeров и челленджеров, Рулетка Демонов, Демон дня и бейдж `+XX pts` прямо в игре.
 

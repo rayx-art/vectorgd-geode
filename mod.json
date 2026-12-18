@@ -1,12 +1,12 @@
 {
-  "geode": "5.11.2",
+  "geode": "6.1.0",
   "gd": {
-    "win": "2.2081",
-    "android": "2.2081"
+    "win": "2.2091",
+    "android": "2.2091"
   },
   "id": "vectorgd.tracker",
   "name": "VectorGD Tracker",
-  "version": "v1.6.0",
+  "version": "v1.7.0",
   "developer": "VectorGD",
   "description": "Live Demon & Challenge List tracker, in-game Demon Roulette, Daily Demon, and Level PTS badge for VECTOR.GD",
   "links": {
@@ -30,7 +30,8 @@
     ]
   },
   "dependencies": {
-    "geode.node-ids": ">=v1.22.0"
+    "geode.node-ids": ">=v1.23.3",
+    "dankmeme.argon": ">=2.0.0-beta.1"
   },
   "settings": {
     "server-url": {

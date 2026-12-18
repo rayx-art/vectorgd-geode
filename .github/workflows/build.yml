@@ -85,8 +85,10 @@ jobs:
           fail_on_unmatched_files: true
           make_latest: true
           body: |
-            ### VectorGD Tracker ${{ steps.prep.outputs.tag }} (Win64 · Android64 · Android32 · GD 2.2081 · Geode 5.11.2+)
+            ### VectorGD Tracker ${{ steps.prep.outputs.tag }} (Win64 · Android64 · Android32 · GD 2.2091 · Geode 6.1.0+)
 
             1. Install directly from the **Geode Index** or download `vectorgd.tracker.geode` below.
             2. Copy it into your Geometry Dash `geode/mods` folder (or open via Geode on PC/Android).
             3. Launch Geometry Dash, open **VECTOR.GD** -> **Account & Sync**, paste the 8-character code from [vectorgd.vercel.app/settings](https://vectorgd.vercel.app/settings), and click **Connect**.
+
+            > Still on **GD 2.2081 (Geode v5)**? Download [v1.6.0](https://github.com/rayx-art/vectorgd-geode/releases/tag/v1.6.0).
